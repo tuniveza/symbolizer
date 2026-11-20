@@ -24,6 +24,8 @@ func TestMain(m *testing.M) {
 	os.Setenv("SY_NO_NETWORK", "1") // never fetch the weather in tests
 	townShown = false               // the walls' windows: only the tests that look for them (design_walls_test.go)
 	codexTurns = false              // a codex's pages are there at once (codex_test.go)
+	fontSizeKeep = false            // never touch the real window's text size (fontsize.go)
+	codexRealFonts = false          // big Codex letters as blocks: the tests read them (codex_letters.go)
 	os.Setenv("PATH", "")           // no wl-copy, gio ...: tests never touch the desktop
 	code := m.Run()
 	os.RemoveAll(dir)

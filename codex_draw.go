@@ -178,7 +178,9 @@ func (m *Model) codexRows(sb *strings.Builder) {
 	if r, ok := c.box["cover"]; ok && c.cf != nil && c.page < 0 &&
 		(c.writing == codexWriteTitle || c.writing == codexWriteSubtitle) {
 		t := time.Since(c.pageAt).Seconds()
+		codexLettersBegin()
 		cvPaste(cv, codexCoverW(c.cf, r[2], r[3], t, false, c.writing, c.words, c.cur), r[0], r[1])
+		codexLettersEnd()
 	}
 	if t := c.turn; t != nil {
 		if p := float64(time.Since(t.at)) / float64(codexTurnDur(t.anim)); p < 1 && t.from != nil &&
@@ -199,6 +201,8 @@ func (m *Model) codexCanvas() *boardCanvas {
 	c := m.cx()
 	w, h := m.width, m.boardH()
 	cv := newBoardCanvas(w, h)
+	codexLettersBegin() // big letters in real fonts while this view is drawn (codex_letters.go)
+	defer codexLettersEnd()
 	desk := codexDesk()
 	cvFill(cv, 0, 0, w, h, desk)
 	c.rects = map[int][4]int{}
@@ -971,6 +975,18 @@ func codexDrawLines(cv *boardCanvas, x, y, w int, lines []writeLine, size, font,
 	for i, ln := range lines {
 		ty := y + i*per
 		tr := trimSpaces(ln.s)
+		if im := codexRealLine(tr, size, font, per, w, fg); im != nil { // real fonts (codex_letters.go)
+			ox := x + codexAlign(align, w, im.cols)
+			im.drawAt(cv, ox, ty, per)
+			if i == cl {
+				at := min(max(cur-ln.start, 0), len(ln.s))
+				cx := min(max(ox+im.colAt(min(at, len(tr))), x-1), x+w)
+				for ry := 0; ry < per; ry++ {
+					cvSet(cv, cx, ty+ry, " ", cvBG(cv, cx, ty+ry, cBG), curBG, 0)
+				}
+			}
+			continue
+		}
 		var rows []string
 		if size <= 1 {
 			rows = []string{codexFont(string(tr), font)}
@@ -1028,6 +1044,16 @@ func (m *Model) codexEl(cv *boardCanvas, e *codexEl, l codexLook, x, y, w, h int
 		if p.Hide {
 			return
 		}
+		if codexIsPlaceholder(g) { // a piece of a real-font picture: it moves, its colour says which picture
+			tx, ty := lx+p.DX, ly+p.DY
+			if l.anim == codexMarquee {
+				tx = ((lx+p.DX)%ew + ew) % ew
+			}
+			if tx >= 0 && ty >= 0 && tx < ew+2 && ty < eh+1 && c.insideInner(x+tx, y+ty) {
+				cvPlace(cv, x+tx, y+ty, g, cfg)
+			}
+			return
+		}
 		tx, ty := lx+p.DX, ly+p.DY
 		if l.anim == codexMarquee {
 			tx = ((lx+p.DX)%ew + ew) % ew
@@ -1074,6 +1100,9 @@ func (m *Model) codexEl(cv *boardCanvas, e *codexEl, l codexLook, x, y, w, h int
 	case ceText:
 		if c.writingIn(e) {
 			m.codexWriting(cv, l, e.Align, x, y, w, h, fg, paper)
+			return
+		}
+		if m.codexRealText(e, l, x, y, w, h, fg, paper, put) {
 			return
 		}
 		rows, _, bw := codexTextRows(l, w, h)

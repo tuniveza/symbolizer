@@ -154,6 +154,7 @@ type Model struct {
 	fmListH     int
 	altGr       altGrState   // AltGr tapped twice opens the file manager (altgr.go)
 	kittyMode   string       // the mode kitty was last told (syterm.go)
+	ownWindow   bool         // sy's own kitty window: its text size is kept (fontsize.go)
 	emblem      emblem       // made fresh each start (emblem.go)
 	lamps       string       // lock-key state (lamps.go)
 	plate       *lockPlate   // the lock plate while it shows (lockplate.go)
@@ -277,7 +278,7 @@ func (m *Model) Init() tea.Cmd {
 	if m.inDraw() {
 		mgr = tea.Batch(mgr, m.enterDraw()) // started as sy draw
 	}
-	return tea.Batch(mgr, checkBrickLamp(), m.tellKittyMode(), m.hl.Want(m.buf.Version(), m.top, m.textHeight()), nextMinute(), loadWeather(), weatherEvery(), m.startLamps(), watchDisk())
+	return tea.Batch(mgr, fontSizeStart(), checkBrickLamp(), m.tellKittyMode(), m.hl.Want(m.buf.Version(), m.top, m.textHeight()), nextMinute(), loadWeather(), weatherEvery(), m.startLamps(), watchDisk())
 }
 
 func (m *Model) say(s string)    { m.msg, m.msgErr = s, false }
@@ -304,12 +305,15 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			panic(r)
 		}
 	}()
-	defer m.codexShadeSync() // Codex mode up: no desktop shader over its view (codex_shade.go)
+	defer m.codexShadeSync()                      // Codex mode up: no desktop shader over its view (codex_shade.go)
 	if _, ok := msg.(uv.KittyGraphicsEvent); ok { // kitty's answer about a picture: nothing changed on the board
 		if m.design != nil {
 			m.design.hoverOnly = true
 		}
 		return m, nil
+	}
+	if _, ok := msg.(codexLettersMsg); ok { // Codex's real-font pictures: off to the terminal (codex_letters.go)
+		return m, codexLettersCmd()
 	}
 	if _, ok := msg.(tea.RawMsg); ok { // an escape code on its way to the terminal: nothing changed
 		if m.design != nil {
@@ -408,6 +412,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.width, m.height = msg.Width, msg.Height
 		m.input.SetWidth(m.inputWidth())
 		m.ensureVisible()
+		return m.fontSizeAsk() // the text size may have changed: keep it (fontsize.go)
+	case fontSizeOwnMsg:
+		m.ownWindow = msg.own
+		return m.fontSizeAsk()
+	case tea.CapabilityMsg:
+		fontSizeGot(msg.Content)
 		return nil
 	case tea.KeyboardEnhancementsMsg:
 		m.releases = msg.SupportsEventTypes()

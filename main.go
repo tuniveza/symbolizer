@@ -88,6 +88,7 @@ func main() {
 	}
 	designFrames, designSaveLater, designAnims = true, true, true
 	p := tea.NewProgram(m, tea.WithFPS(120)) // 120: the most Bubble Tea allows, smoother scrolling
+	syProgram = p // Codex sends its real-font pictures through it (codex_letters.go)
 	_, err = p.Run()
 	roomSound.quiet() // the music stopped (design_music.go)
 	if m.design != nil {

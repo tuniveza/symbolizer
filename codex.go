@@ -555,7 +555,7 @@ func (m *Model) enterCodex() tea.Cmd {
 	c.lib = codexList()
 	c.libSel = min(c.libSel, max(len(c.lib)-1, 0))
 	if c.cf == nil {
-		m.say(modes[codexMode].Icon() + "  Codex mode. Enter opens a codex · Alt+N makes one · F1: all keys.")
+		m.say(modes[codexMode].Icon() + "  Codex mode.") // its keys: the row above
 	}
 	return m.codexTickCmd()
 }
@@ -580,7 +580,7 @@ func (m *Model) codexOpen(id string, edit bool) bool {
 	if edit {
 		m.say("Editing “" + cf.Title + "”. Enter writes the title · PgDn: the pages · E: read it · Esc: close · F1: all keys.")
 	} else {
-		m.say("“" + cf.Title + "”. → opens it · ← → turn pages · Tab · Enter: buttons · E: edit · Esc: close.")
+		m.say("“" + cf.Title + "”.")
 	}
 	return true
 }
@@ -631,7 +631,7 @@ func (m *Model) codexClose() tea.Cmd {
 		m.say("Closed. It was empty, so it was not kept. Alt+N makes a codex.")
 		return nil
 	}
-	m.say("Closed. Enter opens a codex · Alt+N makes one.")
+	m.say("Closed.")
 	return nil
 }
 

@@ -235,7 +235,7 @@ func (m *Model) codexReadKey(name string) tea.Cmd {
 				c.sel = p.Els[0].ID
 			}
 		}
-		m.say("Edit mode. Alt+N adds · arrows choose · T: activation table · E: read again · Esc: close · F1: all keys.")
+		m.say("Editing. T: activation table.") // the other keys: the row above and the inspector
 	case "esc":
 		return m.codexClose()
 	}
@@ -1043,7 +1043,7 @@ func (m *Model) codexStartWrite(what int) {
 	}
 	c.cur = len(c.words)
 	if what == codexWriteEl || what == codexWriteAlt {
-		m.say("Writing · Enter: " + map[bool]string{true: "a new line", false: "done"}[c.multiline()] + " · Esc: done.")
+		m.say("") // the keys for writing: the row above
 	}
 }
 
@@ -1824,7 +1824,12 @@ func (m *Model) codexStrip() string {
 	c := m.cx()
 	bar := st(cStatusText, cBarBG)
 	if c.cf == nil {
-		return centreBar(bar.Render("Enter open · E edit · Alt+N new · P put on the Design board · X X delete"), m.width, bar)
+		// The library: the chosen codex, in words (the keys are on the row below).
+		info := "the library is empty"
+		if len(c.lib) > 0 {
+			info = codexLibInfo(c)
+		}
+		return centreBar(bar.Render(info), m.width, bar)
 	}
 	var sb strings.Builder
 	dot := func(on bool, s string) {
@@ -1874,7 +1879,7 @@ func (m *Model) codexStatus() string {
 	case c.err != "":
 		hint = "✗ not saved: " + c.err
 	case c.cf == nil:
-		hint = "←→↑↓ choose · Enter open · Alt+N new codex · F1: all keys"
+		hint = "arrows choose · Enter open · E edit · Alt+N new codex · P put on the Design board · X X delete · F1 all keys"
 	case c.writing != 0:
 		hint = "Writing · Enter: " + map[bool]string{true: "new line", false: "done"}[c.multiline()] + " · Esc: done"
 	case c.drawing:
@@ -1887,12 +1892,14 @@ func (m *Model) codexStatus() string {
 		hint = "Add: T text · H heading · B button · I picture · S symbol · D drawing"
 	case c.edit && c.page < 0:
 		hint = "Cover · ↑↓ part · + − size (or drag ◢) · Alt+arrows move · X hide · R as it was · Enter title · Tab subtitle · F font · C colour · S symbol · W paper · B frame · V opening · E read"
+	case c.edit && m.codexTop() > 0: // the inspector above the page shows each key with what it changes
+		hint = "↑↓ choose a thing · Enter write · Alt+N add · Alt+P new page · X X delete · E read · Esc close · F1 all keys"
 	case c.edit:
 		hint = "Alt+N add · Enter write · + − size (or drag ◢) · F font · 1 2 3 heading · C colour · D M fill · A anim · B border · Alt+B page border · V turn · H U header footer · L layout · E read"
 	case c.page < 0:
-		hint = "→ or Enter: open · E edit · Esc close"
+		hint = "→ or Enter open · E edit · Esc close"
 	default:
-		hint = "← → pages · Tab · Enter press · click a thing · E edit · Esc close"
+		hint = "← → turn pages · Tab next button · Enter press it (or click) · E edit · Esc close"
 	}
 	style := stStatus
 	if c.err != "" {
@@ -1910,4 +1917,11 @@ func (c *codexState) codexActionTarget(e *codexEl) {
 	default:
 		e.Target = 0
 	}
+}
+
+// codexLibInfo is the chosen codex in the library, in words (its card
+// shows its pages and date already).
+func codexLibInfo(c *codexState) string {
+	i := min(max(c.libSel, 0), len(c.lib)-1)
+	return "chosen: “" + codexName(c.lib[i].title) + "” · " + itoa(i+1) + " of " + itoa(len(c.lib))
 }

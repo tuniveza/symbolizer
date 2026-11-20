@@ -264,7 +264,33 @@ func gradientAt(t float64) color.Color {
 }
 
 func rgb(h string) (int, int, int) {
-	var r, g, b int
-	fmt.Sscanf(strings.TrimPrefix(h, "#"), "%02x%02x%02x", &r, &g, &b)
-	return r, g, b
+	// Read by hand: this runs for every cell of every frame, and fmt.Sscanf
+	// was most of Codex's drawing time (20 Nov 2026). Like Sscanf it reads
+	// the pairs it can and leaves the rest 0.
+	h = strings.TrimPrefix(h, "#")
+	var v [3]int
+	for i := range v {
+		if len(h) < 2*i+2 {
+			break
+		}
+		a, ok1 := hexDigit(h[2*i])
+		b, ok2 := hexDigit(h[2*i+1])
+		if !ok1 || !ok2 {
+			break
+		}
+		v[i] = a<<4 | b
+	}
+	return v[0], v[1], v[2]
+}
+
+func hexDigit(c byte) (int, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0'), true
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10, true
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10, true
+	}
+	return 0, false
 }
