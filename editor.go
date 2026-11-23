@@ -152,20 +152,21 @@ type Model struct {
 	fmBox       [4]int // the floating file manager: x, y, width, height (fileview.go)
 	fmListTop   int
 	fmListH     int
-	altGr       altGrState   // AltGr tapped twice opens the file manager (altgr.go)
-	kittyMode   string       // the mode kitty was last told (syterm.go)
-	ownWindow   bool         // sy's own kitty window: its text size is kept (fontsize.go)
-	emblem      emblem       // made fresh each start (emblem.go)
-	lamps       string       // lock-key state (lamps.go)
-	plate       *lockPlate   // the lock plate while it shows (lockplate.go)
-	blurred     bool         // the terminal says another window has the keyboard
-	mouseCell   [2]int       // the cell the mouse was last seen over (design_select.go)
-	spin        *wallSpin    // turning to another wall of the room (design_walls.go)
-	windowsTick bool         // a step of the people outside is on its way (design_town.go)
-	diary       *diaryState  // diary mode: chapters, pages, the page in focus (diary.go)
-	mgr         *mgState     // manager mode: all of ~/an (manager.go)
-	brick       *brState     // brick mode: brick inside Symbolizer (brick_mode.go)
-	bk          *brickClient // brick serve, running in the background (brick_client.go)
+	altGr       altGrState    // AltGr tapped twice opens the file manager (altgr.go)
+	kittyMode   string        // the mode kitty was last told (syterm.go)
+	ownWindow   bool          // sy's own kitty window: its text size is kept (fontsize.go)
+	font        fontSizeState // each file's text size (fontsize.go)
+	emblem      emblem        // made fresh each start (emblem.go)
+	lamps       string        // lock-key state (lamps.go)
+	plate       *lockPlate    // the lock plate while it shows (lockplate.go)
+	blurred     bool          // the terminal says another window has the keyboard
+	mouseCell   [2]int        // the cell the mouse was last seen over (design_select.go)
+	spin        *wallSpin     // turning to another wall of the room (design_walls.go)
+	windowsTick bool          // a step of the people outside is on its way (design_town.go)
+	diary       *diaryState   // diary mode: chapters, pages, the page in focus (diary.go)
+	mgr         *mgState      // manager mode: all of ~/an (manager.go)
+	brick       *brState      // brick mode: brick inside Symbolizer (brick_mode.go)
+	bk          *brickClient  // brick serve, running in the background (brick_client.go)
 
 	brickLearningLamp bool                 // brick's training daemon is learning (brick_learning.go)
 	design            *designState         // design mode: the board, its structures, links and pen (design.go)
@@ -393,6 +394,9 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	if c := m.tellKittyMode(); c != nil { // kitty's keys can depend on the mode (syterm.go)
 		cmd = tea.Batch(cmd, c)
 	}
+	if c := m.fontSizeSync(); c != nil { // each file keeps its own text size (fontsize.go)
+		cmd = tea.Batch(cmd, c)
+	}
 	if m.buf.Version() != version {
 		m.showMatches = m.prompt == pFind || m.prompt == pReplaceAsk
 	}
@@ -415,9 +419,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.fontSizeAsk() // the text size may have changed: keep it (fontsize.go)
 	case fontSizeOwnMsg:
 		m.ownWindow = msg.own
+		m.font.tabs = map[*Buffer]float64{}
+		return m.fontSizeAsk()
+	case fontSizeSetMsg:
+		m.font.setting = false
 		return m.fontSizeAsk()
 	case tea.CapabilityMsg:
-		fontSizeGot(msg.Content)
+		m.fontSizeGot(msg.Content)
 		return nil
 	case tea.KeyboardEnhancementsMsg:
 		m.releases = msg.SupportsEventTypes()
