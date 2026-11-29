@@ -55,7 +55,8 @@ type brBuilder struct {
 	book     []any
 	families map[string]any
 	asked    bool
-	preview  *exec.Cmd // the program's window, live beside the builder (round 4)
+	suggest  map[string]any // what brick read the tray's typed words as (round 6: language.py)
+	preview  *exec.Cmd      // the program's window, live beside the builder (round 4)
 	shownV   int       // the text version the preview was built from
 	ruled    bool      // Hyprland was told how to place it
 }
@@ -208,6 +209,21 @@ func (m *Model) brFits(row int) []brTrayItem {
 	}
 	out = append(yours, out...)
 	if f := strings.ToLower(s.bd.filter); f != "" {
+		var read []brTrayItem // what brick read the words as: the brain's block, then the bricks they point at
+		if s.bd.suggest != nil && strings.EqualFold(str(s.bd.suggest, "words"), s.bd.filter) {
+			if line := str(s.bd.suggest, "line"); line != "" {
+				read = append(read, brTrayItem{label: "↵ " + line, say: line, brick: "typed"})
+			}
+			for _, r := range list(s.bd.suggest, "ranked") {
+				name := str(obj(r), "brick")
+				for _, it := range out {
+					if it.brick == name && it.brick != "your word" {
+						read = append(read, it)
+						break
+					}
+				}
+			}
+		}
 		var words, parts []brTrayItem // "star": make a star before start
 		for _, it := range out {
 			label := strings.ToLower(it.label)
@@ -218,7 +234,14 @@ func (m *Model) brFits(row int) []brTrayItem {
 				parts = append(parts, it)
 			}
 		}
-		out = append(words, parts...)
+		seen := map[string]bool{}
+		out = nil
+		for _, it := range append(append(read, words...), parts...) {
+			if !seen[it.label] {
+				seen[it.label] = true
+				out = append(out, it)
+			}
+		}
 	}
 	return out
 }
@@ -363,6 +386,7 @@ func (m *Model) brTrayKey(k, text string) tea.Cmd {
 			_, n := utf8.DecodeLastRuneInString(s.bd.filter)
 			s.bd.filter = s.bd.filter[:len(s.bd.filter)-n]
 			s.bd.pick = 0
+			return m.brSuggest()
 		}
 	case "enter":
 		if len(items) == 0 {
@@ -387,9 +411,19 @@ func (m *Model) brTrayKey(k, text string) tea.Cmd {
 		if text != "" && text != " " || text == " " && s.bd.filter != "" {
 			s.bd.filter += text
 			s.bd.pick = 0
+			return m.brSuggest()
 		}
 	}
 	return nil
+}
+
+// brSuggest asks brick what the tray's typed words mean, once there are a few letters (language.py).
+func (m *Model) brSuggest() tea.Cmd {
+	s := m.br()
+	if len(strings.TrimSpace(s.bd.filter)) < 3 || s.busy["suggest"] {
+		return nil // brickAnswer asks again for the newest words when the answer comes
+	}
+	return m.brickAsk("suggest", map[string]any{"words": s.bd.filter, "text": m.buf.Text(), "path": m.buf.Path})
 }
 
 func brPreset(say string, preset map[string]string) string {
@@ -764,7 +798,10 @@ func (m *Model) builderSide(w, h int, text, dim, hot, chosen lipgloss.Style) []s
 			if it.brick == "your word" {
 				g = "yours"
 			}
-			if g != group && s.bd.filter == "" {
+			if it.brick == "typed" {
+				g = "brick reads your words"
+			}
+			if g != group && (s.bd.filter == "" || g != "bricks" || group != "") {
 				group = g
 				lines = append(lines, dim.Render(" ── "+g+" ──"))
 			}

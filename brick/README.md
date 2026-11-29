@@ -176,7 +176,11 @@ when a bullet touches an enemy:
 show score
 ```
 
-**Moves.** Every brick built is a move. A loop's bricks are moves inside it. Each build adds its moves to
+**Moves.** Every brick built is a move. A loop's bricks are moves inside it.
+
+**Words to blocks.** Type words in the builder's tray, or `brick language "make it say hello twice"`.
+The brain reads the line; when that builds, it's the block. Then come the bricks the words point at,
+counted from every move in the log. It gets better the more brick is used. Each build adds its moves to
 `~/.local/share/symbolizer/brick/moves.log`, ready for learning which words go with which moves.
 
 <br>

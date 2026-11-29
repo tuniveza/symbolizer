@@ -232,6 +232,14 @@ def do_preview(asked):
     return {"window": True, "program": ready(program, "preview"), "title": title}
 
 
+def do_suggest(asked):
+    """sy's builder: typed words -> the block they mean (the brain's reading, when it builds) and the bricks the
+    words point at (counted from the move log: language.py)."""
+    import language
+    words_file = os.path.join(folder_of(asked), "mywords.txt")
+    return {"words": asked.get("words", ""), **language.suggest(asked.get("words", ""), asked.get("text", ""), words_file)}
+
+
 def do_book(asked):
     """The brick book for sy's builder: every brick you can add (it has a 'say'), and the families."""
     import brickbook

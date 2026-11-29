@@ -23,6 +23,8 @@
                               every brick it became, in order (its moves), and the bricks that would fit next.
                               Every build adds its moves to ~/.local/share/symbolizer/brick/moves.log
   brick book                  the brick book (brickbook.txt): every brick, what it needs, creates and changes
+  brick language "words"      the language layer: the block the brain reads the words as, and the bricks the
+                              words point at, counted from every move logged (brick language learn: the counts)
   brick help                  every phrase it understands
   brick help dictionary       every everyday word it knows, and what each means here
                               (brick help dictionary colours: just one group)
@@ -439,6 +441,9 @@ def main():
         return
     if args[:1] == ["book"]:
         return print_book()
+    if args[:1] == ["language"]:
+        import language                               # brick language "make it say hi twice" / brick language learn
+        return language.command(args[1:])
     if args[:1] == ["map"] and len(args) == 2:
         return print_map(args[1])
     if args[:1] in (["help"], ["words"], ["--help"], ["-h"]):

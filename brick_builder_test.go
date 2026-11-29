@@ -173,6 +173,26 @@ func TestBuilderOneEntryPerButton(t *testing.T) {
 	}
 }
 
+func TestBuilderTrayReadsTypedWords(t *testing.T) {
+	m := newBuilderTest(t, "write a\n")
+	s := m.br()
+	press(m, "enter")
+	typeStr(m, "say hi twice")
+	s.bd.suggest = map[string]any{"words": "say hi twice", "line": "write hi twice", "bricks": []any{"repeat", "write"},
+		"ranked": []any{map[string]any{"brick": "repeat", "share": 0.8}, map[string]any{"brick": "write", "share": 0.1}}}
+	items := m.brFits(1)
+	if len(items) < 3 || items[0].label != "↵ write hi twice" || items[1].brick != "repeat" || items[2].brick != "write" {
+		t.Fatalf("the brain's block first, then the bricks the words point at: %+v", items)
+	}
+	if !strings.Contains(screenText(m), "brick reads your words") {
+		t.Fatalf("the tray should say where these came from:\n%s", screenText(m))
+	}
+	press(m, "enter")
+	if got := m.buf.Text(); got != "write a\nwrite hi twice\n" {
+		t.Fatalf("Enter drops the block as brick read it: %q", got)
+	}
+}
+
 func TestBuilderEditsAndRemoves(t *testing.T) {
 	m := newBuilderTest(t, "write a\nrepeat 2 times:\n  write b\nwrite c\n")
 	press(m, "e")

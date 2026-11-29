@@ -213,6 +213,11 @@ func (m *Model) brickAnswer(a brickMsg) tea.Cmd {
 		m.builderBook(d)
 	case "preview":
 		m.brPreviewRun(str(d, "program"))
+	case "suggest":
+		s.bd.suggest = d
+		if s.bd.tray && !strings.EqualFold(str(d, "words"), s.bd.filter) {
+			return tea.Batch(next, m.brSuggest()) // typed on while it was reading: the newest words next
+		}
 	case "narrator":
 		s.voices = yes(d, "on")
 	case "daemon":
