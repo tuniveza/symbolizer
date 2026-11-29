@@ -272,6 +272,10 @@ func (m *Model) Init() tea.Cmd {
 	}
 	if m.inBrick() {
 		mgr = tea.Batch(mgr, m.enterBrick()) // started as sy brick
+		if os.Getenv("SY_BRICK_BUILDER") == "1" && m.brickFile() {
+			m.hl.brick = true
+			mgr = tea.Batch(mgr, m.builderToggle()) // brick open --text: the builder showing (brick_builder.go)
+		}
 	}
 	if m.inCodex() {
 		mgr = tea.Batch(mgr, m.enterCodex()) // started as sy codex

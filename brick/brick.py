@@ -23,8 +23,9 @@
                               every brick it became, in order (its moves), and the bricks that would fit next.
                               Every build adds its moves to ~/.local/share/symbolizer/brick/moves.log
   brick book                  the brick book (brickbook.txt): every brick, what it needs, creates and changes
-  brick builder game.txt      the builder: a GPU window to build it by hand (drag bricks in, move things on
-                              its stage). It edits the same game.txt, so sy and the builder follow each other
+  brick open game.txt         brick's builder, to build it by hand: graphical (a GPU window) or textual (in
+                              the terminal, in Symbolizer), the way it was opened last time. --gui / --text
+                              choose. Each has a button for the other. With no file: the last program
   brick language "words"      the language layer: the block the brain reads the words as, and the bricks the
                               words point at, counted from every move logged (brick language learn: the counts)
   brick help                  every phrase it understands
@@ -237,6 +238,57 @@ WantedBy=default.target
 """
 
 
+OPEN_STATE = os.path.expanduser("~/.local/share/symbolizer/brick/open.json")
+
+
+def open_program(args):
+    """brick open [game.txt] [--text | --gui]: brick's builder, textual (sy's brick mode, in a terminal) or
+    graphical (the GPU window). With neither, the way it was opened last time (at first: graphical on a
+    desktop, textual in a terminal with no desktop). With no file, the last program opened."""
+    import json
+    files = [a for a in args if not a.startswith("--")]
+    try:
+        with open(OPEN_STATE, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    here = os.path.dirname(os.path.abspath(__file__))
+    gpu = os.path.join(os.path.dirname(here), "builder", "brick-builder")
+    desktop = bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+    mode = "text" if "--text" in args else "gui" if "--gui" in args else state.get("mode") or ("gui" if desktop else "text")
+    if mode == "gui" and not (desktop and os.path.isfile(gpu)):
+        print("No desktop (or the graphical builder isn't built), so it opens textual." if mode == "gui" else "")
+        mode = "text"
+    path = os.path.abspath(files[0]) if files else state.get("file")
+    if not path:                                     # the very first: a new program in Documents/brick
+        home = os.path.expanduser("~/Documents" if os.path.isdir(os.path.expanduser("~/Documents")) else "~")
+        os.makedirs(os.path.join(home, "brick"), exist_ok=True)
+        path = os.path.join(home, "brick", "untitled.txt")
+    if not os.path.exists(path):
+        open(path, "a").close()                      # a new program: an empty file to build in
+    os.makedirs(os.path.dirname(OPEN_STATE), exist_ok=True)
+    with open(OPEN_STATE, "w", encoding="utf-8") as f:
+        json.dump({"mode": mode, "file": path}, f)
+    if os.environ.get("BRICK_OPEN_DRY"):            # the tests: say what would open
+        print(mode, path)
+        return 0
+    if mode == "gui":
+        subprocess.Popen([gpu, path], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"Opened {os.path.basename(path)}: graphical.")
+        return 0
+    sy = shutil.which("sy") or os.path.join(os.path.dirname(here), "sy")
+    command = [sy, "brick", path]
+    env = dict(os.environ, SY_BRICK_BUILDER="1")     # sy opens with the builder showing
+    if "--app" in args or not sys.stdout.isatty():
+        if shutil.which("kitty"):
+            subprocess.Popen(["kitty", "--class", "symbolizer", "--title", "Symbolizer"] + command, env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+            return 0
+    os.execve(sy, command, env)
+
+
 def open_brick_mode(args):
     """brick gui [file] [--app]: Symbolizer in brick mode (sy brick file). From a terminal it opens right there;
     with --app (the launcher) or no terminal, in a kitty window of its own."""
@@ -443,15 +495,10 @@ def main():
         return
     if args[:1] == ["book"]:
         return print_book()
-    if args[:1] == ["builder"] and len(args) == 2:   # brick builder game.txt: the GPU builder window
-        exe = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "builder", "brick-builder")
-        if not os.path.isfile(exe):
-            print("The builder isn't built yet: cd builder && go build -o brick-builder .")
-            sys.exit(1)
-        subprocess.Popen([exe, os.path.abspath(args[1])], start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        print(f"Opened {args[1]} in the builder.")
-        return
+    if args[:1] == ["open"]:                         # brick open game.txt [--text | --gui]: the builder
+        return open_program(args[1:])
+    if args[:1] == ["builder"]:                      # the older name: graphical
+        return open_program(args[1:] + ["--gui"])
     if args[:1] == ["language"]:
         import language                               # brick language "make it say hi twice" / brick language learn
         return language.command(args[1:])

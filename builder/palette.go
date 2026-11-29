@@ -5,6 +5,7 @@ package main
 // them as comes first. Click a brick to add it, or drag it to exactly where it should go.
 
 import (
+	"fmt"
 	"image"
 	"strings"
 
@@ -48,7 +49,7 @@ func (a *App) paletteItems() []Item {
 	var read, words, parts []Item
 	if a.suggest != nil && strings.EqualFold(str(a.suggest, "words"), a.search.Text()) {
 		if line := str(a.suggest, "line"); line != "" {
-			read = append(read, Item{Label: "↵ " + line, Say: line, Brick: "typed", Group: "brick reads your words"})
+			read = append(read, Item{Label: "→ " + line, Say: line, Brick: "typed", Group: "brick reads your words"})
 		}
 		for _, r := range list(a.suggest, "ranked") {
 			name := str(obj(r), "brick")
@@ -165,7 +166,7 @@ func (a *App) drawChip(gtx layout.Context, r image.Rectangle, it Item) {
 	bevel(gtx, r, dp(4), alpha(cIronHi, 160), alpha(cIronLo, 200))
 	text := it.Label
 	if it.Holds && !strings.HasSuffix(text, ":") {
-		text += " ⌐"
+		text += " (holds others)"
 	}
 	_, call := measure(gtx, func(gtx layout.Context) layout.Dimensions { return label(gtx, a.th, fNoto, 14, cBone, cut(text, 40)) })
 	at(gtx, image.Pt(r.Min.X+dp(16), r.Min.Y+dp(6)), call)
@@ -187,11 +188,112 @@ func (a *App) addItem(it Item, slot *Slot) {
 	}
 	a.form = &Form{Title: "Add: " + it.Label, Say: it.Say, Holes: holes, Preset: it.Preset, Slot: slot, Row: -1, Indent: slot.Indent, Brick: it.Brick}
 	a.fields = make([]widgetEditor, len(holes))
-	for i := range a.fields {
+	for i, h := range holes {
 		a.fields[i].SingleLine, a.fields[i].Submit = true, true
+		if v := a.holeDefault(h, it.Brick); v != "" { // filled in already, and chosen: typing replaces it
+			a.fields[i].SetText(v)
+			a.fields[i].SetCaret(len([]rune(v)), 0)
+		}
 	}
 	a.fieldFor = ""
 	a.focusFirst = true
+}
+
+// holeDefault: a sensible value for a hole, so a brick works with no typing: its example ("400 by 300"),
+// a fresh name ("button2"), the next free place on the window, or a plain word for what it asks.
+func (a *App) holeDefault(hole, brick string) string {
+	h := strings.ToLower(hole)
+	called := func(kind string) []string {
+		var out []string
+		for _, t := range a.things {
+			if t.Called != "" && !strings.HasPrefix(t.Called, "zz") && (a.book == nil || a.book.isA(t.Kind, kind)) {
+				out = append(out, t.Called)
+			}
+		}
+		return out
+	}
+	fresh := func(base string) string { // a name nothing has yet
+		taken := map[string]bool{}
+		for _, t := range a.things {
+			taken[strings.ToLower(t.Called)] = true
+		}
+		if !taken[base] {
+			return base
+		}
+		for n := 2; ; n++ {
+			if name := fmt.Sprint(base, n); !taken[name] {
+				return name
+			}
+		}
+	}
+	first := func(kind string, nth int) string {
+		if c := called(kind); len(c) > nth {
+			return c[nth]
+		}
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(h, "check"):
+		return "" // a check names things of the program's own: left for you
+	case h == "title":
+		if brick == "game" {
+			return "My Game"
+		}
+		return "My Window"
+	case strings.HasPrefix(h, "x y"):
+		st := readStage(a.prog.Lines) // the next free place: under the lowest thing, on the left
+		y := 20
+		for _, e := range st.Elements {
+			y = max(y, e.Y+e.H+12)
+		}
+		return fmt.Sprintf("20 %d", min(y, max(20, st.H-40)))
+	case h == "name, like player":
+		return fresh("player")
+	case h == "plural name, like bullets":
+		return fresh("bullets")
+	case h == "name" && strings.HasPrefix(brick, "window"):
+		return fresh("button")
+	case h == "name":
+		return fresh("score")
+	case h == "button":
+		return first("button", 0)
+	case h == "element":
+		return first("gui element", 0)
+	case h == "canvas", h == "menu", h == "input box", h == "sprite":
+		return first(h, 0)
+	case h == "thing, like bullet":
+		if v := first("pool", 0); v != "" {
+			return v
+		}
+	case h == "other thing, like enemy":
+		if v := first("pool", 1); v != "" {
+			return v
+		}
+	case h == "kind":
+		return first("pool", 0)
+	case h == "name or list", h == "list", h == "list name":
+		if v := first("list", 0); v != "" && h != "list name" {
+			return v
+		}
+		if h == "list name" {
+			return fresh("things")
+		}
+	}
+	if i := strings.Index(hole, ", like "); i > 0 { // the brick's own example
+		return hole[i+len(", like "):]
+	}
+	plain := map[string]string{"what to write": "hello", "the question": "What is your name?",
+		"name for the answer": "answer", "how many": "3", "how much": "1", "number": "10", "timer name": "timer",
+		"value": "0", "what to add": "1", "file": "notes.txt", "word": "apple", "other word": "fruit",
+		"some words": "red apples are sweet", "colour": "", "words": "", "title": "My Window", "what": "hello",
+		"name for each one": "item", "the block's words": "", "its name, like player moves": ""}
+	if v, ok := plain[h]; ok {
+		return v
+	}
+	if h == "name" || strings.HasSuffix(h, "name") {
+		return fresh("score")
+	}
+	return ""
 }
 
 func (a *App) insertLine(slot *Slot, line string) {

@@ -183,26 +183,23 @@ func (a *App) drawCard(gtx layout.Context, r image.Rectangle, b Block) {
 	if b.Holds {
 		textC = mix(cBone, metal, 0.25)
 	}
-	_, call := measure(gtx, func(gtx layout.Context) layout.Dimensions { return label(gtx, a.th, fNotoBold, 15, textC, b.Text) })
-	at(gtx, image.Pt(r.Min.X+dp(26), r.Min.Y+dp(8)), call)
-	// what brick read it as, stamped small on the right (or the trouble)
+	// what brick read it as, stamped small on the right (or the trouble); the words get the room they need first
 	note := strings.Join(names, " · ")
 	noteC := cStone
 	if problem != "" {
-		note, noteC = "✗ "+problem, cRust
+		note, noteC = "PROBLEM: "+problem, cRust
 	}
-	if note != "" {
+	room := r.Dx() - dp(40)
+	words := fitText(gtx, a.th, fNotoBold, 15, b.Text, room)
+	left := room - textWidth(gtx, a.th, fNotoBold, 15, words) - dp(24)
+	if note != "" && left > dp(50) {
+		note = fitText(gtx, a.th, fSaira, 13, note, left)
 		w := textWidth(gtx, a.th, fSaira, 13, note)
-		room := r.Dx() - dp(40) - textWidth(gtx, a.th, fNotoBold, 15, b.Text)
-		if w > room && room > dp(60) {
-			note = cut(note, room/dp(7))
-			w = textWidth(gtx, a.th, fSaira, 13, note)
-		}
-		if room > dp(60) {
-			_, nc := measure(gtx, func(gtx layout.Context) layout.Dimensions { return label(gtx, a.th, fSaira, 13, noteC, note) })
-			at(gtx, image.Pt(r.Max.X-w-dp(14), r.Min.Y+dp(10)), nc)
-		}
+		_, nc := measure(gtx, func(gtx layout.Context) layout.Dimensions { return label(gtx, a.th, fSaira, 13, noteC, note) })
+		at(gtx, image.Pt(r.Max.X-w-dp(14), r.Min.Y+dp(10)), nc)
 	}
+	_, call := measure(gtx, func(gtx layout.Context) layout.Dimensions { return label(gtx, a.th, fNotoBold, 15, textC, words) })
+	at(gtx, image.Pt(r.Min.X+dp(26), r.Min.Y+dp(8)), call)
 }
 
 // slotAt: the slot nearest the pointer (by height; the pointer's left-right picks the depth among slots

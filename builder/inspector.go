@@ -99,11 +99,11 @@ func (a *App) inspector(gtx layout.Context, r image.Rectangle) {
 		text(fSaira, 14, cStone, "brick reads it as: "+strings.Join(names, " · "))
 	}
 	if p := a.problemAt(chosen.Row); p != "" {
-		text(fNoto, 14, cRust, "✗ "+p)
+		text(fNoto, 14, cRust, "Problem: "+p)
 	}
 	y += dp(6)
-	a.inspectorButton(gtx, &a.btnApply, image.Rect(x, y, x+dp(150), y+dp(34)), "✎ CHANGE IT", true)
-	a.inspectorButton(gtx, &a.btnRemove, image.Rect(x+dp(160), y, x+dp(300), y+dp(34)), "✗ REMOVE", false)
+	a.inspectorButton(gtx, &a.btnApply, image.Rect(x, y, x+dp(150), y+dp(34)), "CHANGE IT", true)
+	a.inspectorButton(gtx, &a.btnRemove, image.Rect(x+dp(160), y, x+dp(300), y+dp(34)), "REMOVE", false)
 	if a.btnApply.Clicked(gtx) {
 		a.openChange(*chosen)
 	}
@@ -196,7 +196,8 @@ func (a *App) drawForm(gtx layout.Context, r image.Rectangle, x, y *int, w int, 
 	text(fSaira, 13, cStone, "IT WRITES")
 	text(fNotoBold, 15, cBone, line)
 	*y += dp(8)
-	a.inspectorButton(gtx, &a.btnApply, image.Rect(*x, *y, *x+dp(150), *y+dp(34)), "✓ DONE", true)
+	a.doneR = image.Rect(*x, *y, *x+dp(150), *y+dp(34))
+	a.inspectorButton(gtx, &a.btnApply, a.doneR, "DONE", true)
 	a.inspectorButton(gtx, &a.btnCancel, image.Rect(*x+dp(160), *y, *x+dp(300), *y+dp(34)), "CANCEL", false)
 	if a.btnCancel.Clicked(gtx) {
 		a.form = nil

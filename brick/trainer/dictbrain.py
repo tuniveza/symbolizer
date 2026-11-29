@@ -16,6 +16,7 @@ word, read a word at a time so the brain doesn't load 1.4 million words to read 
 import os
 import sqlite3
 import sys
+import threading
 from collections import defaultdict
 from functools import lru_cache
 
@@ -134,6 +135,9 @@ def build(say=print):
     return len(rows)
 
 
+_LOCK = threading.Lock()   # one connection, read from many threads (brick serve): one at a time
+
+
 @lru_cache(maxsize=1)
 def _con():
     if not os.path.isfile(DB):
@@ -147,7 +151,8 @@ def entry(word):
     con = _con()
     if con is None:
         return None
-    row = con.execute("SELECT roles, brick, base FROM words WHERE word = ?", (word.lower(),)).fetchone()
+    with _LOCK:
+        row = con.execute("SELECT roles, brick, base FROM words WHERE word = ?", (word.lower(),)).fetchone()
     if not row:
         return None
     roles = {}
@@ -159,7 +164,10 @@ def entry(word):
 
 def size():
     con = _con()
-    return con.execute("SELECT COUNT(*) FROM words").fetchone()[0] if con else 0
+    if not con:
+        return 0
+    with _LOCK:
+        return con.execute("SELECT COUNT(*) FROM words").fetchone()[0]
 
 
 if __name__ == "__main__":

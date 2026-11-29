@@ -18,6 +18,8 @@ import (
 	"image"
 	"image/color"
 	"os"
+	"os/exec"
+	"syscall"
 	"path/filepath"
 	"strings"
 	"time"
@@ -91,7 +93,7 @@ type App struct {
 	form                        *Form
 	focusFirst                  bool
 
-	btnRun, btnCheck, btnUndo, btnRedo, btnLive, btnBlocks, btnStage, btnApply, btnRemove, btnCancel widget.Clickable
+	btnRun, btnCheck, btnUndo, btnRedo, btnLive, btnBlocks, btnStage, btnApply, btnRemove, btnCancel, btnText widget.Clickable
 	actionBtns                                                                                         []widget.Clickable
 
 	live      bool
@@ -100,6 +102,8 @@ type App struct {
 	message   string
 	messageAt time.Time
 	run       func(string, bool) // starts a built program (window or console)
+	quit      func()             // closes the window
+	doneR, stageBtnR image.Rectangle // where DONE and STAGE were drawn (for the tests' pointer)
 	invalidate func()
 }
 
@@ -282,6 +286,22 @@ func (a *App) keys(gtx layout.Context) {
 	}
 }
 
+// toText: the same program, textual (brick open --text: in Symbolizer, in a terminal); this window closes.
+func (a *App) toText() {
+	a.prog.saved = -1
+	a.prog.Save()
+	cmd := exec.Command("python3", filepath.Join(brickHome(), "brick.py"), "open", a.prog.Path, "--text")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		a.say("brick couldn't open it textual: " + err.Error())
+		return
+	}
+	a.liveStop()
+	if a.quit != nil {
+		a.quit()
+	}
+}
+
 func (a *App) runNow() {
 	a.brick.Ask("run", map[string]any{"text": a.prog.Text(), "path": a.prog.Path})
 	a.say("Building it ...")
@@ -346,9 +366,26 @@ func (a *App) topBar(gtx layout.Context, r image.Rectangle) {
 	at(gtx, image.Pt(x, cy-dp(10)), call)
 	x += dp(12) + textWidth(gtx, a.th, fSaira, 15, name) + dp(18)
 
+	// narrow window: shorter names and less padding, and the status gauge always keeps its room
+	statusRoom := textWidth(gtx, a.th, fSairaBold, 18, "READY · 00000 BYTES") + dp(90)
+	short := r.Max.X-statusRoom-x < dp(900)
+	shortName := map[string]string{"LIVE WINDOW: OFF": "LIVE", "LIVE WINDOW: ON": "LIVE: ON"}
 	button := func(c *widget.Clickable, text string, hot bool) {
-		w := textWidth(gtx, a.th, fSaira, 16, text) + dp(28)
+		pad := dp(28)
+		if short {
+			if s, ok := shortName[text]; ok {
+				text = s
+			}
+			pad = dp(16)
+		}
+		w := textWidth(gtx, a.th, fSaira, 16, text) + pad
+		if x+w > r.Max.X-statusRoom {
+			return // no room left: the gauge comes first
+		}
 		br := image.Rect(x, cy-dp(17), x+w, cy+dp(17))
+		if c == &a.btnStage {
+			a.stageBtnR = br
+		}
 		a.metalButton(gtx, c, br, text, hot)
 		x += w + dp(10)
 	}
@@ -364,6 +401,11 @@ func (a *App) topBar(gtx layout.Context, r image.Rectangle) {
 	x += dp(10)
 	button(&a.btnBlocks, "BLOCKS", a.view == viewBlocks)
 	button(&a.btnStage, "STAGE", a.view == viewStage)
+	x += dp(10)
+	button(&a.btnText, "TEXT", false)
+	if a.btnText.Clicked(gtx) {
+		a.toText()
+	}
 
 	if a.btnRun.Clicked(gtx) {
 		a.runNow()
@@ -425,6 +467,7 @@ func textWidth(gtx layout.Context, th *material.Theme, f font.Font, size unit.Sp
 // metalButton: a struck steel button; hot ones glow like the forge.
 func (a *App) metalButton(gtx layout.Context, c *widget.Clickable, r image.Rectangle, text string, hot bool) {
 	dp := gtx.Dp
+	clicked := c.Clicked(gtx) // read before Layout, which would swallow it; kept for the caller below
 	stack := op.Offset(r.Min).Push(gtx.Ops)
 	g := gtx
 	g.Constraints = layout.Exact(r.Size())
@@ -455,6 +498,9 @@ func (a *App) metalButton(gtx layout.Context, c *widget.Clickable, r image.Recta
 		return layout.Dimensions{Size: local.Size()}
 	})
 	stack.Pop()
+	if clicked {
+		c.Click()
+	}
 }
 
 // ---- the forge's log ----
@@ -494,6 +540,7 @@ func (a *App) forgeLog(gtx layout.Context, r image.Rectangle) {
 
 func (a *App) pointerOver(gtx layout.Context, all image.Rectangle) {
 	defer clip.Rect(all).Push(gtx.Ops).Pop()
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop() // buttons and text fields under it get their presses too
 	tag := &a.drag // any stable pointer
 	event.Op(gtx.Ops, tag)
 	for {

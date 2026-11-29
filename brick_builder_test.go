@@ -388,3 +388,16 @@ func TestBuilderLayoutDragsAButton(t *testing.T) {
 		t.Fatal("a click on a thing opens the tray with its actions")
 	}
 }
+
+func TestBuilderFormsComeFilledIn(t *testing.T) {
+	m := newBuilderTest(t, "")
+	s := m.br()
+	s.bd.book = append(s.bd.book, map[string]any{"name": "window window open plan", "say": "open a window called {title}[, {size, like 400 by 300}]", "needs": []any{"console"}})
+	typeStr(m, "open")
+	press(m, "enter")
+	press(m, "enter") // title: My Window
+	press(m, "enter") // size: 400 by 300
+	if got := m.buf.Text(); got != "open a window called My Window, 400 by 300" {
+		t.Fatalf("no typing at all: %q", got)
+	}
+}

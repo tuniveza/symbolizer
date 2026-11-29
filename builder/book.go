@@ -185,7 +185,7 @@ func labelOf(say string) string {
 		}
 		return "…"
 	})
-	return strings.Join(strings.Fields(say), " ")
+	return anRE.ReplaceAllString(strings.Join(strings.Fields(say), " "), "${1}an $2")
 }
 
 // plainSay: "greet {someone}" -> "greet someone"

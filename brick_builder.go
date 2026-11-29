@@ -38,6 +38,7 @@ type brForm struct {
 	say    string   // the brick's words with holes: "write {what to write}[ in {colour}]"
 	holes  []string // what each field asks
 	values []string
+	fresh  []bool // a field still showing its default: the first key typed replaces it
 	field  int
 	row    int    // the new line goes before this row ...
 	indent string // ... with this indent
@@ -425,6 +426,11 @@ func (m *Model) brTrayKey(k, text string) tea.Cmd {
 			f.holes = append(f.holes, h[1])
 		}
 		f.values = make([]string, len(f.holes))
+		f.fresh = make([]bool, len(f.holes))
+		for i, h := range f.holes {
+			f.values[i] = m.brHoleDefault(h, it.brick) // filled in: Enter, Enter … adds it as it stands
+			f.fresh[i] = f.values[i] != ""
+		}
 		if len(f.holes) == 0 {
 			return m.brFinish(f, it.preset)
 		}
@@ -468,7 +474,9 @@ func (m *Model) brFormKey(k, text string) tea.Cmd {
 	case "down", "tab":
 		f.field = min(f.field+1, len(f.holes)-1)
 	case "backspace":
-		if v := f.values[f.field]; v != "" {
+		if f.field < len(f.fresh) && f.fresh[f.field] {
+			f.values[f.field], f.fresh[f.field] = "", false // the default goes at once
+		} else if v := f.values[f.field]; v != "" {
 			_, n := utf8.DecodeLastRuneInString(v)
 			f.values[f.field] = v[:len(v)-n]
 		}
@@ -480,6 +488,9 @@ func (m *Model) brFormKey(k, text string) tea.Cmd {
 		return m.brFinish(f, nil)
 	default:
 		if text != "" {
+			if f.field < len(f.fresh) && f.fresh[f.field] {
+				f.values[f.field], f.fresh[f.field] = "", false // typing replaces the default
+			}
 			f.values[f.field] += text
 		}
 	}
@@ -844,7 +855,9 @@ func (m *Model) builderSide(w, h int, text, dim, hot, chosen lipgloss.Style) []s
 		for i, hole := range f.holes {
 			body = append(body, dim.Render(" "+brCut(hole, w-3)))
 			v := f.values[i]
-			if i == f.field {
+			if i == f.field && i < len(f.fresh) && f.fresh[i] {
+				body = append(body, " "+st(cBG, cDim).Render(" "+brCut(v, w-6)+" ")+dim.Render(" type to replace"))
+			} else if i == f.field {
 				body = append(body, " "+chosen.Render(" "+brCut(v, w-6)+"▏"))
 			} else {
 				body = append(body, " "+text.Render(" "+brCut(v, w-5)))

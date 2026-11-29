@@ -26,6 +26,7 @@ import os
 import re
 import sqlite3
 import sys
+import threading
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -39,6 +40,7 @@ POS_FOR = {"action": {"verb"}, "colour": {"adj", "noun"}, "place": {"adv", "prep
            "time": {"noun"}, "count": {"adv"}}
 
 _db = None
+_LOCK = threading.Lock()   # _db is read from many threads (brick serve): one at a time
 
 
 # ---------------- building ----------------
@@ -284,7 +286,8 @@ def universe_of(word):
         if not os.path.isfile(DB):
             return None
         _db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, check_same_thread=False)
-    row = _db.execute("select * from words where word = ?", (word.lower(),)).fetchone()
+    with _LOCK:
+        row = _db.execute("select * from words where word = ?", (word.lower(),)).fetchone()
     if not row:
         return None
     keys = ("word", "pos", "brick", "sure", "why", "meaning", "same", "kind", "goes", "form", "ids")

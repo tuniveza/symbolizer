@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"gioui.org/app"
+	"gioui.org/io/system"
 	"gioui.org/op"
 	"gioui.org/unit"
 )
@@ -35,6 +36,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "brick builder:", err)
 			os.Exit(1)
 		}
+		a.quit = func() { w.Perform(system.ActionClose) }
 		var ops op.Ops
 		for {
 			switch e := w.Event().(type) {

@@ -200,6 +200,7 @@ class Compiler(Actions, Window, BitWords, Kinds, Games):
                                                      # the brain can't know them
         self.taught_here = [d for d in (teach.read_definition(teach.with_body(raw, ["it"]) if teach.opens_block(raw)
                                                               else raw) for raw in lines) if d]   # and its new words
+        broken = self.broken_as_typed(text)    # the lines that don't build as they're written
         for number, raw in enumerate(lines, 1):
             line = raw.strip()
             if not line or line.startswith("#") or line.endswith(":") or teach.read_definition(line) or \
@@ -207,6 +208,8 @@ class Compiler(Actions, Window, BitWords, Kinds, Games):
                     game_words(text) is not None and game_line(line):
                 continue
             way = mind.read(line, self.words_file)
+            if way and number not in broken and NAMES_A_THING.search(way) and not NAMES_A_THING.search(line):
+                continue    # it builds as written; the brain mustn't invent a thing it names ('a button called is long')
             if way and way.lower() != line.lower():
                 lines[number - 1] = raw[:len(raw) - len(raw.lstrip())] + way
                 notes.append(f"Note: line {number} read as: {way}")
@@ -214,6 +217,23 @@ class Compiler(Actions, Window, BitWords, Kinds, Games):
             return self.compile_text("\n".join(lines))
         finally:
             self.notes[:0] = notes
+
+    def broken_as_typed(self, text):
+        """The line numbers that don't build as they're written (a scratch build, its words file a copy, so it
+        changes nothing). brick's own language builds as it's written: the brain is for the rest."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as scratch:
+            words = os.path.join(scratch, "mywords.txt")
+            if os.path.isfile(self.words_file):
+                shutil.copy(self.words_file, words)
+            trial = Compiler(words, ask_user=lambda question: "no")
+            try:
+                trial.compile_text(text)
+            except Problem as problem:
+                return {int(n) for n in re.findall(r"^Line (\d+):", str(problem), re.MULTILINE)}
+            except Exception:
+                return set(range(1, len(text.split("\n")) + 1))   # brick tripped up: let the brain read it all
+        return set()
 
     def uses_definition(self, line):
         """Does this line use one of the words taught (in mywords.txt or earlier in the program)?"""

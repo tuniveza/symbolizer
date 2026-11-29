@@ -379,3 +379,31 @@ func lamp(gtx layout.Context, centre image.Point, r int, c color.NRGBA) {
 	paint.FillShape(gtx.Ops, c, clip.Ellipse(image.Rect(centre.X-r+2, centre.Y-r+2, centre.X+r-2, centre.Y+r-2)).Op(gtx.Ops))
 	paint.FillShape(gtx.Ops, alpha(cBone, 150), clip.Ellipse(image.Rect(centre.X-r/2, centre.Y-r+3, centre.X, centre.Y-r/3)).Op(gtx.Ops))
 }
+
+// fitText: s cut (with …) so it's at most maxW wide in that font.
+func fitText(gtx layout.Context, th *material.Theme, f font.Font, size unit.Sp, s string, maxW int) string {
+	if maxW <= 0 {
+		return ""
+	}
+	if textWidthT(gtx, th, f, size, s) <= maxW {
+		return s
+	}
+	r := []rune(s)
+	lo, hi := 0, len(r)
+	for lo < hi { // the longest start that fits with its …
+		mid := (lo + hi + 1) / 2
+		if textWidthT(gtx, th, f, size, string(r[:mid])+"…") <= maxW {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return string(r[:lo]) + "…"
+}
+
+func textWidthT(gtx layout.Context, th *material.Theme, f font.Font, size unit.Sp, s string) int {
+	gtx.Constraints.Min = image.Point{}
+	gtx.Constraints.Max.X = 1 << 20
+	d, _ := measure(gtx, func(gtx layout.Context) layout.Dimensions { return label(gtx, th, f, size, cBone, s) })
+	return d.Size.X
+}

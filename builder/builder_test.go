@@ -15,6 +15,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -45,7 +46,9 @@ type rig struct {
 	start  time.Time
 }
 
-func newRig(t *testing.T, text string) *rig {
+func newRig(t *testing.T, text string) *rig { return newRigSized(t, text, 1560, 940) }
+
+func newRigSized(t *testing.T, text string, width, height int) *rig {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "game.txt")
 	os.WriteFile(path, []byte(text), 0o644)
@@ -55,7 +58,7 @@ func newRig(t *testing.T, text string) *rig {
 		t.Fatal(err)
 	}
 	a.run = func(string, bool) {}
-	size := image.Pt(1560, 940)
+	size := image.Pt(width, height)
 	w, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		t.Fatal(err)
@@ -238,3 +241,61 @@ func TestReadBack(t *testing.T) {
 }
 
 func unitMetric() unit.Metric { return unit.Metric{PxPerDp: 1, PxPerSp: 1} }
+
+func TestFormsComeFilledIn(t *testing.T) {
+	r := newRig(t, "")
+	r.settle()
+	add := func(brick string) {
+		t.Helper()
+		for _, it := range r.a.items {
+			if it.Item.Brick == brick {
+				r.pointer(pointer.Press, centre(it.R))
+				r.pointer(pointer.Release, centre(it.R))
+				r.frame()
+				r.frame()
+				done := r.a.doneR // DONE, clicked with the pointer, with nothing typed
+				r.pointer(pointer.Press, centre(done))
+				r.pointer(pointer.Release, centre(done))
+				r.frame()
+				r.settle()
+				return
+			}
+		}
+		t.Fatalf("no %s in the palette", brick)
+	}
+	add("window window open plan")
+	add("window make")
+	want := "open a window called My Window, 400 by 300\nmake a button called button at 20 20\n"
+	if got := r.a.prog.Text(); got != want {
+		t.Fatalf("with no typing at all:\n%q\nwant\n%q", got, want)
+	}
+	if !yes(r.a.check, "ok") {
+		t.Fatalf("and it builds: %v", r.a.check["problems"])
+	}
+}
+
+func TestTopBarButtonsWorkWithThePointer(t *testing.T) {
+	r := newRig(t, "write a\n")
+	r.settle()
+	r.pointer(pointer.Press, centre(r.a.stageBtnR))
+	r.pointer(pointer.Release, centre(r.a.stageBtnR))
+	r.frame()
+	if r.a.view != viewStage {
+		t.Fatal("STAGE, clicked with the pointer, shows the stage")
+	}
+}
+
+func TestTypingInTheSearch(t *testing.T) {
+	r := newRig(t, "write a\n")
+	r.settle()
+	sr := r.a.paletteR
+	box := image.Rect(sr.Min.X+20, sr.Min.Y+50, sr.Max.X-20, sr.Min.Y+76)
+	r.pointer(pointer.Press, centre(box))
+	r.pointer(pointer.Release, centre(box))
+	r.router.Queue(key.EditEvent{Text: "beep"})
+	r.frame()
+	r.frame()
+	if r.a.search.Text() != "beep" || len(r.a.items) == 0 || r.a.items[0].Item.Brick != "beep" {
+		t.Fatalf("typed into the search: %q, first item %+v", r.a.search.Text(), r.a.items)
+	}
+}

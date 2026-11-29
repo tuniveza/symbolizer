@@ -7,7 +7,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -222,6 +221,11 @@ func (m *Model) brAdd(it brTrayItem, slot *brSlot) tea.Cmd {
 		f.holes = append(f.holes, h[1])
 	}
 	f.values = make([]string, len(f.holes))
+	f.fresh = make([]bool, len(f.holes))
+	for i, h := range f.holes {
+		f.values[i] = m.brHoleDefault(h, it.brick)
+		f.fresh[i] = f.values[i] != ""
+	}
 	s.bd.tray = false
 	if len(f.holes) == 0 || it.brick == "typed" {
 		return m.brFinish(f, nil)
@@ -266,7 +270,7 @@ func (m *Model) brChangeChosen() {
 
 var brTools = []struct{ key, text string }{
 	{"run", "▶ Run"}, {"check", "✓ Check"}, {"add", "+ Add"}, {"change", "✎ Change"}, {"remove", "✗ Remove"},
-	{"bundle", "▣ Bundle"}, {"layout", "⊞ Layout"}, {"text", "≡ Text"}, {"gpu", "◆ GPU builder"},
+	{"bundle", "▣ Bundle"}, {"layout", "⊞ Layout"}, {"text", "≡ Text"}, {"gpu", "◆ Graphical"},
 }
 
 func (m *Model) brToolbar(w int) string {
@@ -330,28 +334,21 @@ func (m *Model) brTool(key string) tea.Cmd {
 	return nil
 }
 
-// brOpenGPU opens this file in the GPU builder (builder/brick-builder next to sy).
+// brOpenGPU: the same program, graphical (brick open --gui: brick remembers it was opened that way).
 func (m *Model) brOpenGPU() tea.Cmd {
-	exe, _ := os.Executable()
-	real, _ := filepath.EvalSymlinks(exe)
-	tool := filepath.Join(filepath.Dir(real), "builder", "brick-builder")
-	if _, err := os.Stat(tool); err != nil {
-		m.sayErr("The GPU builder isn't built: cd builder && go build -o brick-builder .")
-		return nil
-	}
 	if m.buf.Path == "" {
-		m.sayErr("Save the program first: the GPU builder opens a file.")
+		m.sayErr("Save the program first: the graphical builder opens a file.")
 		return nil
 	}
 	m.saveNow()
-	cmd := exec.Command(tool, m.buf.Path)
+	cmd := exec.Command("python3", filepath.Join(brickHome(), "brick.py"), "open", m.buf.Path, "--gui")
 	cmd.SysProcAttr = brNewGroup()
 	if err := cmd.Start(); err != nil {
-		m.sayErr("The GPU builder couldn't start: " + err.Error())
+		m.sayErr("brick couldn't open it graphical: " + err.Error())
 		return nil
 	}
 	go cmd.Wait()
-	m.say("Opened in the GPU builder. Both edit the same file.")
+	m.say("Opened graphical. Both edit the same file.")
 	return nil
 }
 
@@ -704,4 +701,85 @@ func (m *Model) brDrawElem(put func(int, int, rune, string, string, bool), write
 			put(x-1, y, '▶', cEmber, "", true)
 		}
 	}
+}
+
+// brHoleDefault: a sensible value for a hole, so a brick works with no typing: its example ("400 by 300"),
+// a fresh name ("button2"), the next free place on the window, or a plain word for what it asks.
+func (m *Model) brHoleDefault(hole, brick string) string {
+	s := m.br()
+	h := strings.ToLower(hole)
+	taken := map[string]bool{}
+	var pools, buttons []string
+	for _, t := range list(s.watch, "things") {
+		o := obj(t)
+		c := str(o, "called")
+		taken[strings.ToLower(c)] = true
+		if c != "" && !strings.HasPrefix(c, "zz") {
+			switch str(o, "kind") {
+			case "pool":
+				pools = append(pools, c)
+			case "button":
+				buttons = append(buttons, c)
+			}
+		}
+	}
+	fresh := func(base string) string {
+		if !taken[base] {
+			return base
+		}
+		for n := 2; ; n++ {
+			if name := fmt.Sprint(base, n); !taken[name] {
+				return name
+			}
+		}
+	}
+	nth := func(xs []string, i int) string {
+		if len(xs) > i {
+			return xs[i]
+		}
+		return ""
+	}
+	switch {
+	case strings.HasPrefix(h, "check"):
+		return ""
+	case h == "title":
+		if brick == "game" {
+			return "My Game"
+		}
+		return "My Window"
+	case strings.HasPrefix(h, "x y"):
+		st := m.brStage()
+		y := 20
+		for _, e := range st.Elements {
+			y = max(y, e.Y+e.H+12)
+		}
+		return fmt.Sprintf("20 %d", min(y, max(20, st.H-40)))
+	case h == "name, like player":
+		return fresh("player")
+	case h == "plural name, like bullets":
+		return fresh("bullets")
+	case h == "name" && strings.HasPrefix(brick, "window"):
+		return fresh("button")
+	case h == "name":
+		return fresh("score")
+	case h == "button":
+		return nth(buttons, 0)
+	case h == "thing, like bullet":
+		if v := nth(pools, 0); v != "" {
+			return v
+		}
+	case h == "other thing, like enemy":
+		if v := nth(pools, 1); v != "" {
+			return v
+		}
+	case h == "list name":
+		return fresh("things")
+	}
+	if i := strings.Index(hole, ", like "); i > 0 {
+		return hole[i+len(", like "):]
+	}
+	return map[string]string{"what to write": "hello", "the question": "What is your name?", "name for the answer": "answer",
+		"how many": "3", "how much": "1", "number": "10", "timer name": "timer", "value": "0", "what to add": "1",
+		"file": "notes.txt", "word": "apple", "other word": "fruit", "some words": "red apples are sweet",
+		"name for each one": "item"}[h]
 }
