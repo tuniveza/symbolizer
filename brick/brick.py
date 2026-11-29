@@ -23,6 +23,8 @@
                               every brick it became, in order (its moves), and the bricks that would fit next.
                               Every build adds its moves to ~/.local/share/symbolizer/brick/moves.log
   brick book                  the brick book (brickbook.txt): every brick, what it needs, creates and changes
+  brick builder game.txt      the builder: a GPU window to build it by hand (drag bricks in, move things on
+                              its stage). It edits the same game.txt, so sy and the builder follow each other
   brick language "words"      the language layer: the block the brain reads the words as, and the bricks the
                               words point at, counted from every move logged (brick language learn: the counts)
   brick help                  every phrase it understands
@@ -441,6 +443,15 @@ def main():
         return
     if args[:1] == ["book"]:
         return print_book()
+    if args[:1] == ["builder"] and len(args) == 2:   # brick builder game.txt: the GPU builder window
+        exe = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "builder", "brick-builder")
+        if not os.path.isfile(exe):
+            print("The builder isn't built yet: cd builder && go build -o brick-builder .")
+            sys.exit(1)
+        subprocess.Popen([exe, os.path.abspath(args[1])], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"Opened {args[1]} in the builder.")
+        return
     if args[:1] == ["language"]:
         import language                               # brick language "make it say hi twice" / brick language learn
         return language.command(args[1:])

@@ -128,7 +128,9 @@ class Games:
             rest = found.groups()[-1].strip()
             if not rest and not block:
                 raise Problem("What should happen then? Put it after a comma, or on the lines below, indented.")
-            body = (lambda rest=rest: self.compile_line(rest, block)) if rest else block
+            number = self.line_number                  # built later, in the frame: on its own line still
+            run = (lambda rest=rest: self.compile_line(rest, block)) if rest else block
+            body = lambda run=run, number=number: (setattr(self, "line_number", number), run())
             self.took_block = bool(block)                 # its lines are built in the frame, not here
             self.brick(name, lambda: self.note_rule(pattern, found, body), holds=False)
             return True
@@ -231,16 +233,21 @@ class Games:
         g = self.game
         if g is None:
             return
-        label = self.gui_routine(self.game_frame, ("every", FRAME_MS))
-        self.gui_store_handler(("every", FRAME_MS), label)
+        saved = getattr(self, "in_brick", False)
+        self.in_brick = True                  # the frame's own code isn't a move: only your lines in it are
+        try:
+            label = self.gui_routine(self.game_frame, ("every", FRAME_MS))
+            self.gui_store_handler(("every", FRAME_MS), label)
+        finally:
+            self.in_brick = saved
 
     def game_frame(self):
         g = self.game
         for body in g.frames:                         # your own lines first
-            body()
+            self.yours(body)
         for code, body in g.presses:                  # a key that went down since the last frame
             key = next(k for k, c in self.held_keys().items() if c == code)
-            self.game_if(f"{key} was pressed", body)
+            self.game_if(f"{key} was pressed", lambda body=body: self.yours(body))
         for name, keys, step in g.controls:
             for key, axis, sign in keys:
                 verb = f"add {step} to" if sign > 0 else f"take {step} from"
@@ -275,6 +282,15 @@ class Games:
         for name, element in g.shows:
             self.quiet(f'set the text of {element} to "{name} " joined with {name}')
 
+    def yours(self, body):
+        """Your own lines inside the frame: moves of their own (on their own lines)."""
+        saved = self.in_brick
+        self.in_brick = False
+        try:
+            body()
+        finally:
+            self.in_brick = saved
+
     def draw(self, s, x, y):
         size = f", {s.w} by {s.h}" if s.shape != "dot" or s.w > 1 else ""
         return f"draw a {s.shape} on {CANVAS} at {x} and {y}{size} in {s.colour}"
@@ -290,6 +306,8 @@ class Games:
 
     def game_touch(self, a, b, body):
         """Every pair of a and b that overlap (boxes, top left corners): body, with that one of each."""
+        mine = body
+        body = lambda: self.yours(mine)
         def overlap(ax, ay, bx, by):
             return (f"{ax} is less than {bx} plus {b.w} and {bx} is less than {ax} plus {a.w} and "
                     f"{ay} is less than {by} plus {b.h} and {by} is less than {ay} plus {a.h}")
