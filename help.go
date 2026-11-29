@@ -238,6 +238,7 @@ var helpGroups = []helpGroup{
 		{"Alt + R", "run it: it is built while you type, so it starts at once (a fix of the brain's is written in first; Ctrl + Z takes it back)"},
 		{"Alt + C", "check every line again now"},
 		{"Alt + P", "the panel takes the keys: Left / Right pick a fix, Enter writes it in, B bytes of the cursor's line, S save the bits · Esc gives the keys back"},
+		{"Alt + B", "the builder: the program as blocks, and a tray of only the bricks that fit there · ↑↓ pick · Enter add (Tab: after, inside, before) · E change its words · Del remove · Shift + ↑↓ choose several, G bundle them into a block of your own · Alt + B the text again"},
 		{"Alt, Alt, then B", "tap Left Alt twice, then press B: brick mode, from any mode"},
 		{"F12", "brick learning on / off (in every mode)"},
 		{"AltGr + D / V", "brick learns from your diary on / off (it stays on your PC) · the brains' voices on / off"},

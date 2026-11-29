@@ -109,9 +109,14 @@ func (m *Model) View() tea.View {
 		sb.WriteByte('\n')
 		sb.WriteString(paintRow(m.tabBar(), 1, m.width))
 		sb.WriteByte('\n')
-		var text strings.Builder
-		m.drawText(&text)
-		rows := m.withMargins(strings.Split(strings.TrimSuffix(text.String(), "\n"), "\n"))
+		var rows []string
+		if m.inBrick() && m.brick != nil && m.brick.bd.on {
+			rows = m.builderRows(m.textHeight()) // the program as blocks (brick_builder.go)
+		} else {
+			var text strings.Builder
+			m.drawText(&text)
+			rows = m.withMargins(strings.Split(strings.TrimSuffix(text.String(), "\n"), "\n"))
+		}
 		for _, r := range rows {
 			sb.WriteString(r)
 			sb.WriteByte('\n')
@@ -169,6 +174,9 @@ func (m *Model) View() tea.View {
 func (m *Model) cursor() *tea.Cursor {
 	if m.prompt == pConfirm || m.prompt == pReplaceAsk {
 		return nil
+	}
+	if m.prompt == pNone && m.inBrick() && m.brick != nil && m.brick.bd.on {
+		return nil // the builder marks its chosen block itself (brick_builder.go)
 	}
 	if m.prompt != pNone {
 		c := m.input.Cursor()

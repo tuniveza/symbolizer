@@ -25,6 +25,7 @@ import (
 //
 //	Alt+R  run it (it is built in the background while you type, so it starts at once)
 //	Alt+C  check it again now          Alt+P  the brain's fixes: Left/Right pick, Enter writes it in (Esc back)
+//	Alt+B  the builder: the program as blocks, a tray of the bricks that fit (brick_builder.go)
 //	F12 (in every mode) brick learning on / off.  AltGr+D your diary, AltGr+V the brains' voices.
 //	Alt tapped twice, then B (in every mode): brick mode.
 //
@@ -48,6 +49,7 @@ type brState struct {
 	fixed              []string       // what the brain fixed during this Alt+R (it fixes line after line)
 	fixedSeen          map[string]bool
 	busy               map[string]bool
+	bd                 brBuilder // the builder: the program as blocks (Alt+B, brick_builder.go)
 }
 
 func (m *Model) inBrick() bool { return m.mode == brickMode }
@@ -205,6 +207,8 @@ func (m *Model) brickAnswer(a brickMsg) tea.Cmd {
 			return tea.Batch(next, m.brickRunChecked())
 		}
 		return tea.Batch(next, m.brickBrain())
+	case "book":
+		m.builderBook(d)
 	case "narrator":
 		s.voices = yes(d, "on")
 	case "daemon":
@@ -275,6 +279,13 @@ func runProgram(program, folder string) tea.Cmd {
 // brickKey: keys in brick mode. done=false lets the editor have the key.
 func (m *Model) brickKey(k string, text string) (tea.Cmd, bool) {
 	s := m.br()
+	if s.bd.on {
+		if cmd, done := m.builderKey(k, text); done {
+			return cmd, true
+		}
+	} else if k == "alt+b" && m.hl.brick {
+		return m.builderToggle(), true
+	}
 	switch k {
 	case "alt+r":
 		if strings.TrimSpace(m.buf.Text()) == "" {

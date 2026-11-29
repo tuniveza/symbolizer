@@ -170,7 +170,32 @@ def do_check(asked):
     return {"ok": program is not None, "problems": problems, "notes": compiler.notes, "waited": waited,
             "took": round((time.perf_counter() - started) * 1000, 1), "layout": {"file": len(program) if program else 0}, "light": True,
             "lines": understood(compiler, asked.get("text", ""), problems), "version": asked.get("version"),
-            "ready": ready(program, asked.get("path"))}
+            "ready": ready(program, asked.get("path")), **builder_view(compiler)}
+
+
+def builder_view(compiler):
+    """For sy's builder: the bricks each line became, the things on the universe's map (and the line that made
+    each), and your own words (the ones a bundle made too)."""
+    import teach
+    bricks = {}
+    for move in compiler.world.moves:
+        bricks.setdefault(str(move["line"]), []).append(move["brick"])
+    things = [{"kind": t.kind, "name": t.name, "called": t.called, "line": t.made_on} for t in compiler.world.things]
+    yours = []
+    for d in compiler.definitions:
+        say = " ".join(part if kind == "word" else "{" + part + "}" for kind, part in d.pattern)
+        if say not in yours:
+            yours.append(say)
+    return {"bricks": bricks, "things": things, "yours": yours}
+
+
+def do_book(asked):
+    """The brick book for sy's builder: every brick you can add (it has a 'say'), and the families."""
+    import brickbook
+    bricks, families = brickbook.load()
+    return {"bricks": [{"name": b.name, "needs": b.needs, "say": b.say, "holds": bool(b.holds)}
+                       for b in bricks.values() if b.say],
+            "families": families}
 
 
 READY = []

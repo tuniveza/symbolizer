@@ -47,6 +47,7 @@ beep
   needs    console
   changes  console sound
   bytes    show text, text = "\a"
+  say      beep
   try      beep
   prints   -
 
@@ -54,6 +55,7 @@ blank
   needs    console
   changes  console text
   bytes    show text, text = "\n"
+  say      blank line
   try      write a / blank line / write b
   prints   a / / b
 
@@ -61,6 +63,7 @@ stop
   needs    console
   changes  console colours, the program ends
   bytes    show text, text = "\x1b[0m"; exit
+  say      stop
   try      write hi / stop / write never
   prints   hi
 
@@ -71,6 +74,7 @@ write
   changes  console text
   holes    what to write, colour, place, case, how many times
   bytes    made by do_write in actions.py (plain text: show text)
+  say      write {what to write}[ in {colour}]
   try      write hello twice
   prints   hello / hello
 
@@ -79,6 +83,7 @@ clear
   changes  console text, or a list
   holes    the screen or a list
   bytes    made by do_clear in actions.py (the screen: show text, text = "\x1b[2J\x1b[H")
+  say      clear the screen
   try      make a list called pets / add cat to pets / clear pets / write how many in pets
   prints   0
 
@@ -96,6 +101,7 @@ ask
   changes  console text
   holes    the question, the name for the answer
   bytes    made by do_ask in actions.py
+  say      ask "{the question}" as {name for the answer}
   try      ask "who are you?" as name / write hi name
   prints   -
   note     it waits for typing, so the test only builds it
@@ -104,6 +110,7 @@ wait
   needs    console
   holes    how long, or for a key or enter
   bytes    made by do_wait in actions.py
+  say      wait {how many} seconds
   try      wait 1 second / write done
   prints   done
 
@@ -111,6 +118,7 @@ press
   needs    console
   holes    enter or any key
   bytes    made by do_press in actions.py
+  say      press enter
   try      press enter / write done
   prints   -
   note     it waits for a key, so the test only builds it
@@ -120,6 +128,7 @@ colour
   changes  console colours
   holes    the colour
   bytes    made by do_colour in actions.py
+  say      colour {colour}
   try      colour red / write hot
   prints   hot
 
@@ -127,6 +136,7 @@ bold
   needs    console
   changes  console colours
   bytes    made by do_bold in actions.py
+  say      bold
   try      bold / write loud
   prints   loud
 
@@ -134,6 +144,7 @@ plain
   needs    console
   changes  console colours
   bytes    made by do_plain in actions.py
+  say      plain
   try      bold / plain / write quiet
   prints   quiet
 
@@ -142,6 +153,7 @@ move
   changes  where the console writes next, or the console's window
   holes    where to
   bytes    made by do_move in actions.py
+  say      move to {where, like the bottom of the screen}
   try      move to the bottom of the screen / write low
   prints   low
 
@@ -167,6 +179,7 @@ name
   changes  the console's title, or a name
   holes    the new name
   bytes    made by do_name in actions.py
+  say      name the console {title}
   try      name the console My Game
   prints   -
 
@@ -174,6 +187,7 @@ leave
   needs    console
   changes  the loop ends
   bytes    made by do_leave in actions.py
+  say      leave the loop
   try      repeat 3 times: /   write a /   leave the loop / write b
   prints   a / b
 
@@ -194,6 +208,7 @@ repeat
   holds    the bricks it repeats
   holes    how many times
   bytes    made by repeat in compiler.py: the count is worked out, then repeat start; what it holds; repeat end
+  say      repeat {how many} times:
   try      write hello twice
   prints   hello / hello
 
@@ -201,6 +216,7 @@ forever
   needs    console
   holds    the bricks it repeats
   bytes    made by build_loop in compiler.py
+  say      repeat forever:
   try      repeat forever: /   write a /   leave the loop / write b
   prints   a / b
 
@@ -209,6 +225,7 @@ repeat while
   holds    the bricks it repeats
   holes    the check
   bytes    made by build_loop in compiler.py
+  say      repeat while {check, like x is less than 3}:
   try      set x to 0 / repeat while x is less than 3: /   add 1 to x / write x
   prints   3
 
@@ -217,6 +234,7 @@ repeat until
   holds    the bricks it repeats
   holes    the check
   bytes    made by build_loop in compiler.py
+  say      repeat until {check, like x is 3}:
   try      set x to 0 / repeat until x is 3: /   add 1 to x / write x
   prints   3
 
@@ -226,6 +244,7 @@ for each
   holds    the bricks it does for each one
   holes    the name for each one, the list, numbers, letters or file lines
   bytes    made by build_for_each in compiler.py
+  say      for each {name for each one} in {list}:
   try      make a list called pets / add cat to pets / add dog to pets / for each pet in pets write pet
   prints   cat / dog
   note     also every star alive: 'for each star' (kinds.py), its numbers as its x, its y ...
@@ -235,6 +254,7 @@ if
   holds    the bricks for yes, and for otherwise
   holes    the check
   bytes    made by build_choice in compiler.py
+  say      if {check, like score is 5}:
   try      set x to 5 / if x is 5, write yes / otherwise write no
   prints   yes
 
@@ -243,6 +263,7 @@ start
   creates  timer
   holes    the timer's name
   bytes    made by do_start in actions.py
+  say      start a timer as {timer name}
   try      start a timer as t / write done
   prints   done
 
@@ -254,6 +275,7 @@ set
   changes  name
   holes    the name, the value
   bytes    made by do_set in actions.py
+  say      set {name} to {value}
   try      set score to 5 / write score
   prints   5
 
@@ -262,6 +284,7 @@ make
   creates  name, list
   holes    what to make, its name
   bytes    made by do_make in actions.py
+  say      make a list called {list name}
   try      make a variable called x / set it to 3 / write x
   prints   3
 
@@ -278,6 +301,7 @@ add
   changes  name, list
   holes    what to add, where to
   bytes    made by do_add in actions.py
+  say      add {what to add} to {name or list}
   try      set score to 1 / add 2 to score / write score
   prints   3
 
@@ -302,6 +326,7 @@ take
   changes  name, list
   holes    what to take, from where
   bytes    made by do_take in actions.py
+  say      take {how much} from {name}
   try      set lives to 3 / take 1 from lives / write lives
   prints   2
 
@@ -318,6 +343,7 @@ increase
   changes  name
   holes    which name, by how much
   bytes    made by do_increase in actions.py
+  say      increase {name} by {how much}
   try      set score to 1 / increase score by 4 / write score
   prints   5
 
@@ -326,6 +352,7 @@ remove
   changes  list, or a file
   holes    what to remove, from where
   bytes    made by do_remove in actions.py
+  say      remove the first from {list}
   try      make a list called pets / add cat to pets / add dog to pets / remove the first from pets / write pets
   prints   dog
 
@@ -334,6 +361,7 @@ count
   changes  console text
   holes    from, to
   bytes    made by do_count in actions.py
+  say      count to {number}
   try      count to 3
   prints   1 / 2 / 3
 
@@ -359,6 +387,7 @@ kind
   creates  pool
   holes    the kind's name, its numbers
   bytes    made by make_kind in kinds.py: a pool of 1000 places, how many are alive first
+  say      a {kind, like star} has {its numbers, like x and y}
   try      a star has x and y / make a star with x 4 / write how many stars
   prints   1
 
@@ -367,6 +396,7 @@ spawn
   changes  pool
   holes    which kind, its numbers
   bytes    made by spawn in kinds.py: not made when 1000 are alive
+  say      make a {kind}[ with {numbers, like x 5}]
   try      a star has x and y / make a star with x 4 / make a star / write stars
   prints   2
 
@@ -375,6 +405,7 @@ remove one
   changes  pool
   holes    which kind (the one 'for each' is on)
   bytes    made by remove_one in kinds.py: the ones after it move down a place
+  say      remove that {kind}
   try      a star has x / make a star with x 1 / make a star with x 2 / for each star: /   if its x is 1, remove that star / for each star, write its x
   prints   2
 
@@ -386,6 +417,7 @@ save
   changes  file
   holes    what to save, the file
   bytes    made by do_save in actions.py
+  say      save {what} to {file, like notes.txt}
   try      save hello to note.txt / load note.txt as n / write n
   prints   hello
 
@@ -394,6 +426,7 @@ load
   creates  name
   holes    the file, the name
   bytes    made by do_load in actions.py
+  say      load {file} as {name}
   try      save hello to note.txt / load note.txt as n / write n
   prints   hello
 
@@ -402,6 +435,7 @@ delete
   changes  file
   holes    the file
   bytes    made by do_delete in actions.py
+  say      delete {file}
   try      save hi to gone.txt / delete gone.txt / write ok
   prints   -
   note     it asks "Are you sure?" first, so the test only builds it
@@ -413,6 +447,7 @@ link
   changes  the brain's links
   holes    the words to link
   bytes    made by do_link in actions.py
+  say      link {word} to {other word}
   try      link apple to fruit / write done
   prints   done
 
@@ -437,6 +472,7 @@ learn
   changes  the brain's links
   holes    the words to learn from
   bytes    made by do_learn in actions.py
+  say      learn "{some words}"
   try      learn "red apples are sweet" / write done
   prints   done
 

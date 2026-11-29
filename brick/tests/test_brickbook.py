@@ -143,6 +143,45 @@ def test_moves_inside_loops_and_ifs():
     assert compiler.world.moves[0]["said"] == "write hello twice"
 
 
+SAMPLES = {   # a value for each hole of the builder's words, by the hole's first word
+    "what": "hello", "colour": "red", "the": "who are you?", "name": "score", "how": "2", "where": "the top of the screen",
+    "title": "My Game", "timer": "t", "value": "5", "list": "pets", "number": "3", "check": "score is 5",
+    "kind": "star", "its": "x and y", "numbers": "x 5", "file": "note.txt", "word": "apple", "other": "fruit",
+    "some": "red apples are sweet", "on": "pets",
+}
+BEFORE = {   # lines the brick needs first (a list, a name, a kind, a file)
+    "remove": "make a list called pets\nadd cat to pets", "add": "set score to 0", "take": "set score to 5",
+    "increase": "set score to 0", "for each": "make a list called pets\nadd cat to pets",
+    "spawn": "a star has x and y", "remove one": "a star has x and y\nmake a star\nfor each star:",
+    "load": "save hi to note.txt", "delete": "save hi to note.txt", "set": "", "repeat while": "set score to 0",
+    "repeat until": "set score to 0", "if": "set score to 0", "leave": "repeat 2 times:",
+}
+
+
+def test_every_say_builds_its_brick():
+    """What sy's builder writes for each brick (its 'say', holes filled) builds, and is that brick."""
+    problems = []
+    for brick in brickbook.bricks():
+        if not brick.say:
+            continue
+        line = re.sub(r"\[([^\]]*)\]", r"\1", brick.say)
+        line = re.sub(r"\{([^}]*)\}", lambda h: "1" if h[1] == "what to add" else SAMPLES[re.split(r"[ ,]", h[1])[0]],
+                      line)
+        inside = brick.name in ("remove one", "leave")
+        body = ("  " if inside else "") + line
+        if line.endswith(":"):
+            body += "\n  write inside"
+        text = (BEFORE.get(brick.name, "") + "\n" + body).strip("\n")
+        try:
+            compiler, _ = build_lines(text, folder())
+        except Problem as problem:
+            problems.append(f"{brick.name}: {line!r} didn't build: {problem}")
+            continue
+        if brick.name not in {m["brick"] for m in compiler.world.moves}:
+            problems.append(f"{brick.name}: {line!r} became {[m['brick'] for m in compiler.world.moves]}")
+    assert not problems, "\n    " + "\n    ".join(problems)
+
+
 if __name__ == "__main__":
     tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
     failed = 0

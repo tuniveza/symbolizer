@@ -113,12 +113,17 @@ Every word is coloured by what brick reads it as. Under it, a panel shows brick'
 | **Alt + R** | run it: the brain checks it first and writes in its fix |
 | **Alt + C** | check it, and fix missing or misread steps |
 | **Alt + P** | keys to the panel and back |
+| **Alt + B** | the builder: blocks instead of text, and a tray of only the bricks that fit there |
 | **Alt + N** | next panel: Bricks · Words · Decisions · Imagination · Neurons · Learning |
 | **AltGr + D** | learning from your diary on / off |
 | **AltGr + V** | the brains' voices on / off |
 | **F12** | learning on / off, in any Symbolizer mode |
 
 The **Bricks** panel shows every brick in use, live as you type, and what the brain thinks of each line.
+
+The **builder** (**Alt + B**) shows the program as blocks. Lines indented under a loop sit inside it.
+**Enter** opens the tray: only the bricks that fit there, your own blocks first. Fill in the holes and it writes the line.
+**Shift + ↑↓** and **G** bundle blocks into a block of your own. It saves as the same English text.
 
 <br>
 

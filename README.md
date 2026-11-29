@@ -101,6 +101,7 @@ In Brick mode every word is coloured by what brick reads it as.
 | **Alt + R** | run it: built while you type, so it starts at once |
 | **Alt + C** | check every line again |
 | **Alt + P** | pick one of the brain's fixes (**Esc** back) |
+| **Alt + B** | the builder: the program as blocks, with a tray of only the bricks that fit |
 | **Alt, Alt, B** | tap Left Alt twice, then B: brick mode from any mode |
 | **F12** | brick learning on / off, in any mode |
 

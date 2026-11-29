@@ -8,6 +8,7 @@ A brick is a frozen piece of a program with holes. Its entry in the book says:
   holds     a loop, 'if' or event: the bricks it holds, each a move of its own inside it
   bytes     its frozen bytes: hex with holes (see Asm.template), or other bricks laid one after another
             ('show text, text = "\\a"; exit'), or "made by ..." while code still builds it
+  say       how sy's builder writes it, holes in {}, a part that's left out when its hole is empty in []
   try       a one-line program that uses it (tests/test_brickbook.py builds it, and runs it when it prints)
   prints    what that program prints, lines split by " / "
 A brick with "piece" is only ever part of other bricks, never a move of its own.
@@ -34,6 +35,7 @@ class Brick:
         self.prints = fields.get("prints")
         self.piece = "piece" in fields
         self.holds = fields.get("holds", "")              # a loop, 'if' or event: the bricks it holds
+        self.say = fields.get("say", "")                  # how sy's builder writes it: "write {what}[ in {colour}]"
 
     def frozen(self):
         return bool(self.bytes) and not self.bytes.startswith("made by")

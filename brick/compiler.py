@@ -157,6 +157,8 @@ class Compiler(Actions, Window, BitWords, Kinds):
         lines, notes = text.split("\n"), []
         self.typed = list(lines)               # the lines as typed, for the moves (world.py)
         kinds = kind_words(text)               # lines about a kind (a star has x and y) stay as typed
+        self.taught_here = [d for d in (teach.read_definition(teach.with_body(raw, ["it"]) if teach.opens_block(raw)
+                                                              else raw) for raw in lines) if d]   # and its new words
         for number, raw in enumerate(lines, 1):
             line = raw.strip()
             if not line or line.startswith("#") or line.endswith(":") or teach.read_definition(line) or \
@@ -175,7 +177,7 @@ class Compiler(Actions, Window, BitWords, Kinds):
         """Does this line use one of the words taught (in mywords.txt or earlier in the program)?"""
         from reader import words_of
         words = words_of(line)
-        return any(teach.match(d, words) is not None for d in self.definitions)
+        return any(teach.match(d, words) is not None for d in self.definitions + getattr(self, "taught_here", []))
 
     def compile_text(self, text):
         self.world = World()

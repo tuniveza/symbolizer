@@ -33,8 +33,9 @@ LOG = os.path.expanduser("~/.local/share/symbolizer/brick/moves.log")
 
 
 class Thing:
-    def __init__(self, kind, name, called=None, lives_in=None):
+    def __init__(self, kind, name, called=None, lives_in=None, line=0):
         self.kind, self.name, self.called, self.lives_in = kind, name, called, lives_in
+        self.made_on = line                # the line whose brick made it (0: it was there from the start)
 
     def line(self):
         out = f"{self.name:<12} {self.kind:<10}"
@@ -62,7 +63,7 @@ class World:
             if thing.kind == kind and (called is None and kind in DEFAULTS or called and thing.called == called):
                 return thing
         number = sum(thing.kind == kind for thing in self.things) + 1
-        thing = Thing(kind, f"{kind} {number}", called, lives_in)
+        thing = Thing(kind, f"{kind} {number}", called, lives_in, self.building[-1]["line"] if self.building else 0)
         self.things.append(thing)
         if self.building:
             self.building[-1]["made"].append(thing.name)
