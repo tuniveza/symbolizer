@@ -103,6 +103,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 import dictionary
 from actions import help_text
@@ -273,8 +274,10 @@ def open_program(args):
         print(mode, path)
         return 0
     if mode == "gui":
-        subprocess.Popen([gpu, path], start_new_session=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log = open(os.path.expanduser("~/.cache/brick-builder.log"), "a")   # what it says, and any crash
+        log.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} open {path}\n")
+        log.flush()
+        subprocess.Popen([gpu, path], start_new_session=True, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
         print(f"Opened {os.path.basename(path)}: graphical.")
         return 0
     sy = shutil.which("sy") or os.path.join(os.path.dirname(here), "sy")
