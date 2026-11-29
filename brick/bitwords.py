@@ -40,6 +40,10 @@ KIND_NAMES = {WINDOW: "window", BUTTON: "button", CANVAS: "canvas", MENU: "menu"
 EVENT_BRICKS = {"click": "when clicked", "change": "when changed", "item": "when chosen",
                 "key": "when a key is pressed", "mouse": "when the mouse moves", "every": "every",
                 "bw_on_close": "when the window closes", "bw_on_resize": "when the window is resized"}
+HELD_KEYS = {"left": 105, "right": 106, "up": 103, "down": 108, "space": 57, "spacebar": 57, "enter": 28,
+             "return": 28, "escape": 1, "tab": 15, "shift": 42}
+for _first, _row in ((16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm"), (2, "1234567890")):
+    HELD_KEYS.update({_c: _first + _n for _n, _c in enumerate(_row)})
 KINDS = sorted([(p.split(), k) for k, ps in {
     INPUT: ["input box", "text box", "input field", "text field", "textbox", "input", "entry box", "entry field",
             "edit box", "typing box"],
@@ -289,6 +293,8 @@ class BitWords:
 
     def gui_finish(self):
         """At the end of the program: if it made a window, it stays open until it's closed."""
+        if getattr(self, "game", None) is not None:
+            self.game_finish()                      # the game's frame (game.py)
         if self.uses_gui:
             self.a.call("bww_window")
             self.a.call("bw_run")
@@ -2472,6 +2478,8 @@ class BitWords:
         if not found:
             return False
         event, rest = found
+        if event[0] == "every" and getattr(self, "game", None) is not None:
+            raise Problem("A game already runs every frame. Put it in 'every frame:' instead.")
         if rest and rest[0].word in ("then", "do"):
             rest = rest[1:]
         rest_text = " ".join(x.raw for x in rest).strip()
@@ -2680,6 +2688,24 @@ class BitWords:
 
     # ---------------- values: the mouse x, the key, the x of start ... ----------------
 
+    def gui_held(self, p):
+        """'left is held', 'the up arrow is down', 'the w key is held' -> ("held", key code); 'space was pressed' ->
+        ("hit", key code): pressed since it was last asked, however short. Else None."""
+        k = 1 if p.peek() == "the" else 0
+        name = p.peek(k)
+        if name not in HELD_KEYS:
+            return None
+        k += 1
+        if p.peek(k) in ("key", "arrow"):
+            k += 1
+        if p.peek(k) in ("was", "has") and p.peek(k + 1) in ("pressed", "hit", "been"):
+            p.at += k + 2 + (p.peek(k + 1) == "been" and p.peek(k + 2) == "pressed")
+            return "hit", HELD_KEYS[name]                # "space was pressed": since it was last asked
+        if p.peek(k) not in ("is", "are") or p.peek(k + 1) not in ("held", "down", "pressed"):
+            return None
+        p.at += k + 2 + (p.peek(k + 2) == "down" and p.peek(k + 1) == "held")
+        return "held", HELD_KEYS[name]
+
     def gui_value(self, p):
         """For the value reader (expressions.Parser.atom): a window value starting here -> its value tree, or None."""
         start = p.at
@@ -2705,6 +2731,9 @@ class BitWords:
                         if elem and elem.kind != WINDOW:
                             p.at += n + 1 + m
                             return ("bw", "mouse_in", axis, elem.name.lower())
+        held = self.gui_held(p)                         # "left is held", "the up arrow is down": games
+        if held is not None:
+            return ("bw",) + held
         if p.take("the key code", "the keycode", "the code of the key"):
             return ("bw", "keycode")
         if p.take("the key", "the key pressed", "the key that was pressed", "the last key", "the pressed key",
@@ -2765,6 +2794,16 @@ class BitWords:
             a.address(RAX, "bw_key")
             a.load(RAX, RAX)
             return "number"
+        if what == "held":                              # 1 while that key is down (wayland.py: wl_held)
+            a.address(RAX, "wl_held")
+            a.load_byte(RAX, RAX, args[0])
+            return "yes/no"
+        if what == "hit":                               # pressed since this was last asked (wl_hit), then forgotten
+            a.address(RCX, "wl_hit")
+            a.load_byte(RAX, RCX, args[0])
+            a.set(RDX, 0)
+            a.store_byte(RCX, args[0], RDX)
+            return "yes/no"
         if what == "key":
             a.call("bww_key_text")
             return "text"

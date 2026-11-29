@@ -25,6 +25,7 @@ from actions import BRAIN_WORDS, EXAMPLES, RESET, STARTERS, Actions, case_at_end
 from window import WINDOW_HELP, Window
 from bitwords import BitWords
 from kinds import Kinds, kind_words, uses_kind
+from game import Games, game_line, game_words
 from asm import Asm, EQUAL, GREATER, LESS, NOT_GREATER, NOT_LESS, R8, RAX, RCX, RDX
 from elf import wrap
 from expressions import Emitter, Parser, Problem, item_kind, read_condition, read_value
@@ -72,6 +73,34 @@ def built(text, words_file):
 
 
 
+OWN_NAME = re.compile(r"\b(?:set|let|make|put)\s+(?:the\s+)?([a-z]\w*)\s+(?:to|be|=)\s|"
+                      r"\bcalled\s+([a-z]\w*)|\bnamed\s+([a-z]\w*)|\bas\s+([a-z]\w*)\s*$|"
+                      r"\bfor\s+each\s+([a-z]\w*)\s+(?:in|of|from)\b", re.IGNORECASE)
+NOT_NAMES = {"it", "the", "a", "an", "this", "that", "them", "him", "her", "me", "you", "colour", "color", "title",
+             "background", "text", "size", "width", "height", "font"}
+
+
+def own_names(text):
+    """The names a program makes for itself (set score to 0, a button called start, ask ... as name) -> {name:
+    the line numbers that make it}. Lines that make or use one that's on two lines or more are brick's own
+    language, which the brain can't know ('set tries to 0' ... 'add 1 to tries'). A name on one line only
+    ('set bg to yellow') may be a messy word, so the brain reads that line as usual."""
+    names = {}
+    for number, line in enumerate(text.split("\n"), 1):
+        for found in OWN_NAME.finditer(line.strip()):
+            name = next(g for g in found.groups() if g).lower()
+            if name not in NOT_NAMES and len(name) > 1:
+                names.setdefault(name, set()).add(number)
+    return names
+
+
+def uses_own_name(line, number, names, text_words):
+    """Does this line make or use a name of the program's own that's on another line too?"""
+    said = set(re.findall(r"[a-z]\w*", line.lower()))
+    return any(name in said and any(name in words for n, words in enumerate(text_words, 1) if n != number)
+               for name in names)
+
+
 class Var:
     def __init__(self, name, kind, place):
         self.name, self.kind, self.place = name, kind, place
@@ -115,7 +144,7 @@ def otherwise_line(line):
     return found.group(1) if found else None
 
 
-class Compiler(Actions, Window, BitWords, Kinds):
+class Compiler(Actions, Window, BitWords, Kinds, Games):
     def __init__(self, words_file="mywords.txt", ask_user=input):
         self.a = Asm()
         self.emitter = Emitter(self)
@@ -145,6 +174,7 @@ class Compiler(Actions, Window, BitWords, Kinds):
         self.world = World()           # the universe: the live map of things, and every brick built as a move
         self.direction = ""            # the words of the direction being built, for the move it becomes
         self.kinds_setup()             # things that come and go: a star has x and y (kinds.py)
+        self.games_setup()             # the 2D game world (game.py)
         self.gui_setup()               # brick's own windows (bitwords.py): off until the text talks about them
 
     # ---- the whole program ----
@@ -156,13 +186,18 @@ class Compiler(Actions, Window, BitWords, Kinds):
         from trainer import mind
         lines, notes = text.split("\n"), []
         self.typed = list(lines)               # the lines as typed, for the moves (world.py)
-        kinds = kind_words(text)               # lines about a kind (a star has x and y) stay as typed
+        names = own_names(text)
+        text_words = [set(re.findall(r"[a-z]\w*", raw.lower())) for raw in lines]
+        kinds = kind_words(text) | (game_words(text) or set())   # lines about a kind (a star has x and y) or the program's own
+                                                     # names (set score to 0 ... add 1 to score) stay as typed:
+                                                     # the brain can't know them
         self.taught_here = [d for d in (teach.read_definition(teach.with_body(raw, ["it"]) if teach.opens_block(raw)
                                                               else raw) for raw in lines) if d]   # and its new words
         for number, raw in enumerate(lines, 1):
             line = raw.strip()
             if not line or line.startswith("#") or line.endswith(":") or teach.read_definition(line) or \
-                    self.uses_definition(line) or uses_kind(line, kinds):
+                    self.uses_definition(line) or uses_kind(line, kinds) or uses_own_name(line, number, names, text_words) or \
+                    game_words(text) is not None and game_line(line):
                 continue
             way = mind.read(line, self.words_file)
             if way and way.lower() != line.lower():
@@ -182,9 +217,12 @@ class Compiler(Actions, Window, BitWords, Kinds):
     def compile_text(self, text):
         self.world = World()
         self.kinds_setup()
+        self.games_setup()
         runtime.start(self.a)
         self.erases = bool(VANISHING.search(text))
         self.gui_setup(text)
+        if game_words(text) is not None:
+            self.gui_on = True                 # a game is a window, whether the words say so or not
         problems = []
         self.compile_items(read_blocks(text), problems)
         if problems:
@@ -240,7 +278,10 @@ class Compiler(Actions, Window, BitWords, Kinds):
                 raise Problem('A quote mark " is missing its partner. Quotes go in pairs: write "hello"')
             if line:
                 start = len(self.a.text_log)
+                self.took_block = False                     # a game rule keeps its lines for the frame (game.py)
                 self.compile_line(line, block if children else None, otherwise)
+                if self.took_block:
+                    used.append("block")
                 self.texts_on.setdefault(number, set()).update(self.a.text_log[start:])
             if otherwise and "otherwise" not in used:
                 raise LonelyOtherwise("'otherwise' needs an 'if' just before it.")
@@ -277,6 +318,8 @@ class Compiler(Actions, Window, BitWords, Kinds):
         """block: compiles the lines indented under this one; otherwise: compiles the 'otherwise' line after it."""
         self.reading = line                    # the words of a loop, 'if' or event move (see brick)
         if self.read_kind(line):               # "a star has x, y and speed"
+            return None
+        if self.read_game(line, block):        # "make a game", "the player is a green square" ... (game.py)
             return None
         if self.gui_event(line, block):          # "when start is clicked, ...", "every 2 seconds, ..."
             return None

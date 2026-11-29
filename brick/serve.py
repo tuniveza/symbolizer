@@ -209,7 +209,7 @@ def do_preview(asked):
                   any(t.startswith("window") for t in m["made"])), None)
     if not getattr(compiler, "uses_gui", False) or first is None:
         return {"window": False}
-    found = re.search(r"window called ([^,]+?)(?:,|\s+\d|\s+in\s|$)", lines[first - 1], re.IGNORECASE)
+    found = re.search(r"(?:window|game) called ([^,]+?)(?:,|\s+\d|\s+in\s|$)", lines[first - 1], re.IGNORECASE)
     title = found[1].strip().strip('"') if found else "window 1"
     top = first - 1                                      # after the whole top-level block that opened it
     while top > 0 and lines[top][:1] in (" ", "\t"):

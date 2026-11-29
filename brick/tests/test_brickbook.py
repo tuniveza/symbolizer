@@ -31,6 +31,7 @@ def brick_names():
     names |= {"wait", "set", "write", "disappear", "your word"}
     names |= {"repeat", "forever", "repeat while", "repeat until", "for each", "if"} | set(EVENT_BRICKS.values())
     names |= {"kind", "spawn", "remove one"}
+    names |= {"game", "sprite", "sprites", "controls", "mover", "every frame", "touches", "when pressed", "show"}
     with open(os.path.join(os.path.dirname(HERE), "bitwords.py"), encoding="utf-8") as f:
         tree = ast.parse(f.read())
     for node in ast.walk(tree):                         # the window phrases: readers that hand back a plan
@@ -151,6 +152,12 @@ SAMPLES = {   # a value for each hole of the builder's words, by the hole's firs
 }
 EXACT = {"what to add": "1", "element kind, like button": "button", "how it changes, like red": "red",
          "how often, like 100 milliseconds": "100 milliseconds", "item": "New", "menu": "file", "size, like 400 by 300": "400 by 300"}
+EXACT.update({"name, like player": "hero", "plural name, like bullets": "rocks", "shapes, like dots": "dots",
+              "shape, like square": "square", "thing, like bullet": "bullet", "other thing, like enemy": "enemy",
+              "size, like 480 by 360": "480 by 360", "size, like 24 by 24": "24 by 24", "size, like 6 by 6": "6 by 6",
+              "x y, like 228 320": "228 320"})
+SAMPLES.update({"sprite": "player", "step": "5", "way": "up", "amount": "8", "key": "space", "title": "Space"})
+GAME = "make a game\nthe player is a green square\nbullets are yellow dots 6 by 6\nenemies are red circles 20 by 20"
 SAMPLES.update({"input": "start", "element": "start", "button": "start", "words": "Go", "canvas": "board", "shape": "circle",
                 "x": "30 40", "size": "30 by 30"})
 WINDOW = "open a window\nmake a button called start\nmake a canvas called board 300 by 200\nmake a menu called file with New and Quit"
@@ -176,7 +183,8 @@ def test_every_say_builds_its_brick():
         body = ("  " if inside else "") + line
         if line.endswith(":"):
             body += "\n  write inside"
-        before = BEFORE.get(brick.name, WINDOW if brick.needs and brick.needs[0] in ("window", "gui element", "canvas")
+        game = brick.name in ("sprite", "sprites", "controls", "mover", "every frame", "touches", "when pressed", "show")
+        before = GAME if game else BEFORE.get(brick.name, WINDOW if brick.needs and brick.needs[0] in ("window", "gui element", "canvas")
                             and brick.name != "window window open plan" else "")
         text = (before + "\n" + body).strip("\n")
         try:

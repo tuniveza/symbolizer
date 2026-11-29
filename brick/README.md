@@ -159,6 +159,23 @@ for each star:
 write how many stars
 ```
 
+**Games.** A 2D game world on top: a game loop, sprites, held keys, collisions.
+
+```text
+make a game called Space, 480 by 360 in black
+the player is a green square 24 by 24 at 228 320
+bullets are yellow dots 6 by 6
+enemies are red circles 24 by 24
+the arrow keys move the player 5
+every bullet moves up 8
+when space is pressed, make a bullet at the player
+when a bullet touches an enemy:
+  remove that bullet
+  remove that enemy
+  add 1 to score
+show score
+```
+
 **Moves.** Every brick built is a move. A loop's bricks are moves inside it. Each build adds its moves to
 `~/.local/share/symbolizer/brick/moves.log`, ready for learning which words go with which moves.
 

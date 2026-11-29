@@ -28,7 +28,9 @@ FIRST = {"gui element": "a button, like: make a button called start",
          "canvas": "a canvas, like: make a canvas called board 400 by 300",
          "list": "a list, like: make a list called pets",
          "name": "it, like: set score to 0",
-         "stored value": "it, like: set score to 0"}
+         "stored value": "it, like: set score to 0",
+         "sprite": "one, like: the player is a green square 24 by 24",
+         "pool": "a kind, like: bullets are yellow dots 6 by 6 (or: a star has x and y)"}
 LOG = os.path.expanduser("~/.local/share/symbolizer/brick/moves.log")
 
 

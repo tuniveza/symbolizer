@@ -225,7 +225,7 @@ func (m *Model) brFits(row int) []brTrayItem {
 
 // brNamedHoles: holes the tray fills itself, one entry for each thing of that kind on the map.
 var brNamedHoles = map[string]string{"kind": "pool", "button": "button", "canvas": "canvas", "input box": "input box",
-	"menu": "menu", "element": "gui element"}
+	"menu": "menu", "element": "gui element", "sprite": "sprite"}
 
 // brLabel: "write {what to write}[ in {colour}]" -> "write …" (the tray's name for it)
 func brLabel(say string) string {

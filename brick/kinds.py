@@ -99,9 +99,25 @@ class Kinds:
         rest = words[k + 1:]
         if not rest:
             return kind, []
+        if w[k + 1] == "at":                              # "make a bullet at the player", "at 40 and 0" (games)
+            return kind, self.spawn_at(kind, rest[1:])
         if w[k + 1] != "with":
             raise Problem(f"Say its numbers after 'with', like: make a {kind.name} with {kind.fields[0]} 5")
         return kind, self.field_values(kind, rest[1:])
+
+    def spawn_at(self, kind, words):
+        from reader import Word
+        game = getattr(self, "game", None)
+        said = [x.word for x in words]
+        name = said[-1] if said else None
+        if game and said[:1] in (["the"], [name]) and len(said) <= 2 and name in game.sprites:
+            other, me = game.sprites[name], game.sprites.get(kind.name)
+            dx = (other.w - (me.w if me else 0)) // 2       # its middle, along the top
+            return [("x", [Word(f"{name}_x"), Word("plus"), Word(str(dx))]), ("y", [Word(f"{name}_y")])]
+        cut = said.index("and") if "and" in said else 1 if len(words) == 2 else None
+        if cut is None or not words[:cut] or not words[cut + (said[cut:cut + 1] == ["and"]):]:
+            raise Problem(f"Where should it be made? Like: make a {kind.name} at 40 and 0, or at the player")
+        return [("x", words[:cut]), ("y", words[cut + (said[cut:cut + 1] == ["and"]):])]
 
     def field_values(self, kind, words):
         """'x 5, y 0 and speed 1' -> [("x", [5]), ("y", [0]), ("speed", [1])]."""

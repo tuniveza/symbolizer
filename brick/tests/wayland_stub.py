@@ -601,6 +601,20 @@ class Stub:
         if mods:
             self.modifiers(0)
 
+    def hold(self, name, down=True):
+        """A key goes down (and stays down until hold(name, False)): a name like "left" or a character."""
+        if not self.keyboard_entered:
+            self._event(self.keyboard, 1, "II", self.next_serial(), self.surface, tail=wl_array(b""))
+            self.keyboard_entered = True
+            self.modifiers(0, self.locked)
+        code = NAMED_KEYS[name] if name in NAMED_KEYS else KEYS[name][0]
+        self._event(self.keyboard, 3, "IIII", self.next_serial(), self._ms(), code, 1 if down else 0)
+
+    def keyboard_leave(self):
+        """The window loses the keys (every held key counts as let go)."""
+        self._event(self.keyboard, 2, "II", self.next_serial(), self.surface)
+        self.keyboard_entered = False
+
     def type_text(self, s):
         for c in s:
             self.key(c)

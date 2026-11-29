@@ -26,6 +26,7 @@ families
   list           is stored value
   timer          is stored value
   pool           is stored value
+  sprite         is thing with a position
 
 # ---------------- pieces: only ever part of other bricks ----------------
 
@@ -613,3 +614,75 @@ when the window is resized
   bytes    made by gui_event in bitwords.py
   say      when the window is resized:
   try      open a window / when the window is resized, write hi
+
+# ---------------- the 2D game world (game.py) ----------------
+
+game
+  needs    console
+  creates  window
+  holes    title, size, colour
+  bytes    made by make_game in game.py: the window, its screen (a canvas), a frame every 16 ms
+  say      make a game called {title}[, {size, like 480 by 360}]
+  try      make a game called Space, 480 by 360 in black
+
+sprite
+  needs    window
+  creates  sprite
+  holes    name, colour, shape, size, where
+  bytes    made by make_sprite in game.py: its x and y (player x, player y), drawn every frame, kept on the screen
+  say      the {name, like player} is a {colour} {shape, like square}[ {size, like 24 by 24}][ at {x y, like 228 320}]
+  try      make a game / the player is a green square 24 by 24 at 228 320
+
+sprites
+  needs    window
+  creates  pool
+  holes    their name, colour, shape, size
+  bytes    made by make_look in game.py: a kind with x and y (kinds.py), each drawn every frame, gone off the screen
+  say      {plural name, like bullets} are {colour} {shapes, like dots}[ {size, like 6 by 6}]
+  try      make a game / bullets are yellow dots 6 by 6
+
+controls
+  needs    sprite
+  changes  sprite
+  holes    which keys, which sprite, how far each frame
+  bytes    made by game_frame in game.py: if left is held, take 5 from player x ... (held keys: wayland.py)
+  say      the arrow keys move the {sprite} {step, like 5}
+  try      make a game / the player is a green square / the arrow keys move the player 5
+
+mover
+  needs    window
+  changes  pool, sprite
+  holes    which, which way, how far each frame
+  bytes    made by game_frame in game.py
+  say      every {thing, like bullet} moves {way, like up} {amount, like 8}
+  try      make a game / bullets are yellow dots / every bullet moves up 8
+
+every frame
+  needs    window
+  holds    what happens each frame (every 16 ms)
+  bytes    made by game_frame in game.py: your lines first in the frame
+  say      every frame:
+  try      make a game / set t to 0 / every frame: /   add 1 to t
+
+touches
+  needs    window
+  holds    what happens when two touch (their boxes overlap)
+  holes    the two kinds or sprites
+  bytes    made by game_touch in game.py: for each pair, each frame
+  say      when a {thing, like bullet} touches a {other thing, like enemy}:
+  try      make a game / bullets are yellow dots / enemies are red circles / when a bullet touches an enemy: /   remove that bullet
+
+when pressed
+  needs    window
+  holds    what happens when that key goes down (however short)
+  holes    the key
+  bytes    made by game_frame in game.py: space was pressed (wl_hit, wayland.py)
+  say      when {key, like space} is pressed:
+  try      make a game / beep / when space is pressed, beep
+
+show
+  needs    window
+  holes    the name
+  bytes    made by add_show in game.py: a text kept up to date every frame
+  say      show {name, like score}
+  try      make a game / set score to 0 / show score

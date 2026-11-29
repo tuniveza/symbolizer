@@ -77,6 +77,8 @@ def add_all(a):
     a.space.setdefault("gui_scale", 8)
     a.space["wl_pointer"] = 16
     a.data["wl_keys"] = key_table()
+    a.space["wl_held"] = 128                       # one byte per key code: 1 while it's held down (games)
+    a.space["wl_hit"] = 128                        # 1 once it went down, until the program reads it (games)
     routines = (open_window, present, event, close, new_id, begin, put, put_text, end, flush, now, read,
                 dispatch_all, handle, try_bind, push, pop, wait, make_buffers, set_target, to_real, scale_to)
     a.piece(lambda a: [routine(a) for routine in routines], split=True)    # each left out when unused (Asm.prune)
@@ -829,7 +831,7 @@ def handle(a):
 
     handlers = [(K_DISPLAY, 0), (K_DISPLAY, 1), (K_REGISTRY, 0), (K_CALLBACK, 0), (K_WM, 0), (K_SEAT, 0),
                 (K_XSURF, 0), (K_TOPLEVEL, 0), (K_TOPLEVEL, 1), (K_BUF0, 0), (K_BUF1, 0), (K_POINTER, 0),
-                (K_POINTER, 1), (K_POINTER, 2), (K_POINTER, 3), (K_POINTER, 4), (K_KEYBOARD, 3),
+                (K_POINTER, 1), (K_POINTER, 2), (K_POINTER, 3), (K_POINTER, 4), (K_KEYBOARD, 2), (K_KEYBOARD, 3),
                 (K_KEYBOARD, 4), (K_FRACSCALE, 0), (K_SURFACE, 2)]
     for h in handlers:
         on(*h)
@@ -1076,9 +1078,30 @@ def handle(a):
     a.multiply_n(RAX, RAX, 120)
     a.jump("wl_scale_to")
 
-    # wl_keyboard.key: a key went down -> its character
+    # wl_keyboard.leave: the window lost the keys, so none is held any more
+    a.label(labels[(K_KEYBOARD, 2)])
+    a.address(RSI, "wl_held")
+    a.set(RAX, 0)
+    for at in range(0, 128, 8):
+        a.store(RSI, at, RAX)
+    a.ret()
+
+    # wl_keyboard.key: a key went down (or up: noted in wl_held) -> its character
     a.label(labels[(K_KEYBOARD, 3)])
-    plain, no_caps, small = a.new_label("wl"), a.new_label("wl"), a.new_label("wl")
+    plain, no_caps, small, unheld = a.new_label("wl"), a.new_label("wl"), a.new_label("wl"), a.new_label("wl")
+    a.load32(RAX, R12, 16)
+    a.op_n("cmp", RAX, 128)
+    a.jump_if(NOT_BELOW, unheld)
+    a.load32(RCX, R12, 20)                        # 1 pressed, 0 released
+    a.address(RSI, "wl_held")
+    a.op("add", RSI, RAX)
+    a.store_byte(RSI, 0, RCX)
+    a.op("test", RCX, RCX)
+    a.jump_if(EQUAL, unheld)
+    a.address(RSI, "wl_hit")                      # a press, however short: kept until it's read
+    a.op("add", RSI, RAX)
+    a.store_byte(RSI, 0, RCX)
+    a.label(unheld)
     a.load32(RAX, R12, 20)
     a.op("test", RAX, RAX)
     a.jump_if(EQUAL, done)                        # released
