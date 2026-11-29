@@ -30,7 +30,7 @@ func main() {
 	go func() {
 		w := new(app.Window)
 		w.Option(app.Title("Brick Builder — "+filepath.Base(path)), app.Size(unit.Dp(1560), unit.Dp(940)),
-			app.MinSize(unit.Dp(1100), unit.Dp(700)))
+			app.MinSize(unit.Dp(1100), unit.Dp(700)), app.Maximized.Option()) // the whole screen, never a squeezed tile
 		a, err := newApp(path, w.Invalidate)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "brick builder:", err)
