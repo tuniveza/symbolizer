@@ -660,6 +660,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.designMouseHere(msg.Mouse().Y) {
 			return m.designPress(msg.Mouse())
 		}
+		if m.builderMouseHere(msg.Mouse().Y) {
+			return m.builderPress(msg.Mouse()) // brick's builder (brick_builder_mouse.go)
+		}
 		if m.inCodex() && !m.help && m.prompt == pNone && msg.Mouse().Button == tea.MouseLeft &&
 			msg.Mouse().Y >= m.boardTop() && msg.Mouse().Y < m.boardTop()+m.boardH() {
 			return m.codexClick(msg.Mouse()) // codex_keys.go
@@ -675,6 +678,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.inDesign() && m.design != nil && msg.Mouse().Button == tea.MouseNone {
 			m.designHover(msg.Mouse()) // what is under the mouse, for Space (design_select.go)
 			return nil
+		}
+		if m.brick != nil && m.brick.bd.drag != nil {
+			return m.builderMotion(msg.Mouse())
 		}
 		if m.inCodex() && m.codex != nil && m.codex.drawing {
 			return m.codexDrag(msg.Mouse()) // drawing with the mouse (codex_keys.go)
@@ -693,6 +699,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.MouseReleaseMsg:
 		if m.inDesign() && m.design != nil && (m.design.drag != dragNone || m.design.rackPress != nil || m.design.pinPress != nil) {
 			return m.designRelease()
+		}
+		if m.brick != nil && m.brick.bd.drag != nil {
+			return m.builderRelease(msg.Mouse())
 		}
 		if m.dragMargin != "" {
 			return m.marginRelease()
@@ -720,6 +729,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.designMouseHere(msg.Mouse().Y) {
 			return m.designWheel(msg.Mouse())
+		}
+		if m.builderMouseHere(msg.Mouse().Y) {
+			return m.builderWheel(n < 0, msg.Mouse())
 		}
 		if m.inCodex() {
 			return m.codexWheel(n < 0)

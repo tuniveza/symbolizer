@@ -125,6 +125,12 @@ The **builder** (**Alt + B**) shows the program as blocks. Lines indented under 
 **Enter** opens the tray: only the bricks that fit there, your own blocks first. Fill in the holes and it writes the line.
 **Shift + ↑↓** and **G** bundle blocks into a block of your own. It saves as the same English text.
 A program with a window runs live beside the builder, with a text border (`+--[ title ]--`). It follows every block.
+The mouse works too: a toolbar to click, blocks to drag, bricks to drag from the tray, and **⊞ Layout**:
+the window drawn in text, its buttons and sprites drawn as what they are, to drag about or give an action.
+
+**The GPU builder** (`brick builder game.txt`, or ◆ in sy's toolbar) is the same builder as its own window,
+drawn on the graphics card: a factory of brick, iron and slate. Drag bricks in, move things on its stage,
+fill in holes in the inspector. It edits the same file, so sy and the builder follow each other.
 
 <br>
 

@@ -94,8 +94,15 @@ def own_names(text):
     return names
 
 
+NAMES_A_THING = re.compile(r"\b(?:called|named)\s+[a-z]\w*", re.IGNORECASE)
+
+
 def uses_own_name(line, number, names, text_words):
-    """Does this line make or use a name of the program's own that's on another line too?"""
+    """Does this line make or use a name of the program's own that's on another line too? (A line that names
+    a thing, 'a button called start', always counts: the brain read 'called start ... at 140 100' as
+    'called 100'.)"""
+    if NAMES_A_THING.search(line):
+        return True
     said = set(re.findall(r"[a-z]\w*", line.lower()))
     return any(name in said and any(name in words for n, words in enumerate(text_words, 1) if n != number)
                for name in names)

@@ -274,3 +274,117 @@ func TestBuilderGivesTheTextBack(t *testing.T) {
 		t.Fatalf("typing should go into the text: %q", m.buf.Text())
 	}
 }
+
+// ---- the mouse ----
+
+func mouseAt(m *Model, kind string, x, y int) {
+	ms := tea.Mouse{X: x, Y: y, Button: tea.MouseLeft}
+	switch kind {
+	case "press":
+		m.Update(tea.MouseClickMsg(ms))
+	case "move":
+		m.Update(tea.MouseMotionMsg(ms))
+	case "release":
+		m.Update(tea.MouseReleaseMsg(ms))
+	}
+}
+
+func hitFor(t *testing.T, m *Model, kind string, ok func(brHit) bool) brHit {
+	t.Helper()
+	screenText(m) // draw: the hits are noted while drawing
+	for _, h := range m.br().bd.hits {
+		if h.kind == kind && ok(h) {
+			return h
+		}
+	}
+	t.Fatalf("nothing of kind %s on screen", kind)
+	return brHit{}
+}
+
+func dragMouse(m *Model, x0, y0, x1, y1 int) {
+	mouseAt(m, "press", x0, y0)
+	mouseAt(m, "move", (x0+x1)/2, (y0+y1)/2)
+	mouseAt(m, "move", x1, y1)
+	screenText(m)
+	mouseAt(m, "release", x1, y1)
+}
+
+func TestBuilderMouseClickAndDoubleClick(t *testing.T) {
+	m := newBuilderTest(t, "write a\nwrite hello in red\n")
+	h := hitFor(t, m, "block", func(h brHit) bool { return h.row == 1 })
+	mouseAt(m, "press", h.x0+3, h.y)
+	mouseAt(m, "release", h.x0+3, h.y)
+	if m.br().bd.row != 1 {
+		t.Fatalf("a click chooses the block (row %d)", m.br().bd.row)
+	}
+	mouseAt(m, "press", h.x0+3, h.y)
+	mouseAt(m, "release", h.x0+3, h.y)
+	if m.br().bd.form == nil {
+		t.Fatal("a double click changes its words")
+	}
+}
+
+func TestBuilderMouseDragsABlock(t *testing.T) {
+	m := newBuilderTest(t, "write a\nwrite b\nwrite c\n")
+	a := hitFor(t, m, "block", func(h brHit) bool { return h.row == 0 })
+	end := hitFor(t, m, "slot", func(h brHit) bool { return h.slot.label == "at the end" })
+	dragMouse(m, a.x0+3, a.y, a.x0+3, end.y)
+	if got := m.buf.Text(); got != "write b\nwrite c\nwrite a\n" {
+		t.Fatalf("the first block dragged to the end: %q", got)
+	}
+	press(m, "ctrl+z")
+	if got := m.buf.Text(); got != "write a\nwrite b\nwrite c\n" {
+		t.Fatalf("one Ctrl+Z puts it back: %q", got)
+	}
+}
+
+func TestBuilderMouseDragsABrickIntoALoop(t *testing.T) {
+	m := newBuilderTest(t, "repeat 2 times:\n  write a\nwrite b\n")
+	press(m, "enter") // open the tray
+	item := hitFor(t, m, "item", func(h brHit) bool {
+		row, _, _ := m.brInsertAt()
+		return m.brFits(row)[h.item].brick == "beep"
+	})
+	closing := hitFor(t, m, "slot", func(h brHit) bool { return strings.HasPrefix(h.slot.label, "inside") })
+	dragMouse(m, item.x0+2, item.y, 5, closing.y)
+	if got := m.buf.Text(); got != "repeat 2 times:\n  write a\n  beep\nwrite b\n" {
+		t.Fatalf("beep dropped on the loop's end, inside it: %q", got)
+	}
+}
+
+func TestBuilderToolbar(t *testing.T) {
+	m := newBuilderTest(t, "write a\n")
+	add := hitFor(t, m, "tool", func(h brHit) bool { return h.tool == "add" })
+	mouseAt(m, "press", add.x0+1, add.y)
+	mouseAt(m, "release", add.x0+1, add.y)
+	if !m.br().bd.tray {
+		t.Fatal("+ Add opens the tray")
+	}
+	press(m, "esc")
+	lay := hitFor(t, m, "tool", func(h brHit) bool { return h.tool == "layout" })
+	mouseAt(m, "press", lay.x0+1, lay.y)
+	if !m.br().bd.layout || !strings.Contains(screenText(m), "No window yet") {
+		t.Fatal("⊞ Layout shows the window (none yet)")
+	}
+}
+
+func TestBuilderLayoutDragsAButton(t *testing.T) {
+	m := newBuilderTest(t, "open a window called Live, 400 by 300\nmake a button called start saying Go at 40 40\n")
+	m.br().bd.layout = true
+	screen := screenText(m)
+	if !strings.Contains(screen, "[ Live ]") || !strings.Contains(screen, "Go") {
+		t.Fatalf("the layout draws the window and its button:\n%s", screen)
+	}
+	e := hitFor(t, m, "elem", func(h brHit) bool { return h.elem.Name == "start" })
+	dragMouse(m, e.x0, e.y, e.x0+5, e.y+2)
+	line := string(m.buf.Lines[1])
+	if !strings.Contains(line, "at ") || strings.Contains(line, "at 40 40") {
+		t.Fatalf("the button's line gets its new place: %q", line)
+	}
+	e = hitFor(t, m, "elem", func(h brHit) bool { return h.elem.Name == "start" })
+	mouseAt(m, "press", e.x0, e.y)
+	mouseAt(m, "release", e.x0, e.y)
+	if m.br().bd.forElem != "start" || !m.br().bd.tray {
+		t.Fatal("a click on a thing opens the tray with its actions")
+	}
+}

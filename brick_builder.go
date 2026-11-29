@@ -58,6 +58,17 @@ type brBuilder struct {
 	asked    bool
 	suggest  map[string]any // what brick read the tray's typed words as (round 6: language.py)
 	preview  *exec.Cmd      // the program's window, live beside the builder (round 4)
+	hits      []brHit  // what's clickable where, from the last drawing (brick_builder_mouse.go)
+	drag      *brDrag  // a block, tray brick or layout thing being carried
+	drop      *brSlot  // where it would land
+	endSlot   *brSlot  // the program's end
+	layout    bool     // the Layout view: the window drawn in text, instead of the blocks
+	selElem   string   // the thing chosen on the layout
+	forElem   string   // the tray shows the actions for this thing
+	lastClick time.Time
+	lastRow   int
+	geom      brGeom
+	trayX     int
 	shownV   int       // the text version the preview was built from, plus 1 (0: none)
 	ruled    bool      // Hyprland was told how to place it
 }
@@ -209,6 +220,17 @@ func (m *Model) brFits(row int) []brTrayItem {
 		yours = append(yours, brTrayItem{label: brPlain(ys), say: ys, brick: "your word"})
 	}
 	out = append(yours, out...)
+	if s.bd.forElem != "" { // a thing was clicked on the layout: its actions only
+		var acts []brTrayItem
+		for _, it := range out {
+			for _, v := range it.preset {
+				if v == s.bd.forElem {
+					acts = append(acts, it)
+				}
+			}
+		}
+		out = acts
+	}
 	if f := strings.ToLower(s.bd.filter); f != "" {
 		var read []brTrayItem // what brick read the words as: the brain's block, then the bricks they point at
 		if s.bd.suggest != nil && strings.EqualFold(str(s.bd.suggest, "words"), s.bd.filter) {
@@ -371,7 +393,7 @@ func (m *Model) brTrayKey(k, text string) tea.Cmd {
 	items := m.brFits(row)
 	switch k {
 	case "esc":
-		s.bd.tray = false
+		s.bd.tray, s.bd.forElem = false, ""
 	case "up":
 		s.bd.pick = max(0, s.bd.pick-1)
 	case "down":
@@ -394,7 +416,7 @@ func (m *Model) brTrayKey(k, text string) tea.Cmd {
 			return nil
 		}
 		it := items[min(s.bd.pick, len(items)-1)]
-		s.bd.tray = false
+		s.bd.tray, s.bd.forElem = false, ""
 		f := &brForm{title: "Add " + it.label, say: it.say, row: row, indent: indent, edit: -1}
 		for _, h := range brHole.FindAllStringSubmatch(it.say, -1) {
 			if _, ok := it.preset[h[1]]; ok {
@@ -642,6 +664,9 @@ func (m *Model) builderRows(h int) []string {
 	chosen := st(cBG, cEmber).Bold(true)
 	trayW := min(34, max(20, w/3))
 	progW := w - trayW - 1
+	s.bd.hits = s.bd.hits[:0]
+	toolbar := m.brToolbar(w) // row 0: the toolbar; the boxes under it
+	h--
 	blocks := m.brBlocks()
 	at := 0
 	if len(blocks) > 0 {
@@ -666,14 +691,24 @@ func (m *Model) builderRows(h int) []string {
 	type prow struct {
 		s     string
 		block int
+		slot  brSlot // what lands here: before this block / at the end of the one closing here
 	}
 	var rows []prow
 	var open []brBlock
+	childIndent := func(o brBlock) string {
+		for _, c := range blocks {
+			if c.row > o.row && c.row <= o.end && c.depth == o.depth+1 {
+				return c.indent
+			}
+		}
+		return o.indent + "  "
+	}
 	closeTo := func(depth int) {
 		for len(open) > 0 && open[len(open)-1].depth >= depth {
 			o := open[len(open)-1]
 			open = open[:len(open)-1]
-			rows = append(rows, prow{dim.Render(" " + strings.Repeat("│  ", o.depth) + "└──"), -1})
+			rows = append(rows, prow{dim.Render(" " + strings.Repeat("│  ", o.depth) + "└──"), -1,
+				brSlot{o.end + 1, childIndent(o), "inside \"" + brCut(o.text, 20) + "\""}})
 		}
 	}
 	for i, bl := range blocks {
@@ -710,14 +745,30 @@ func (m *Model) builderRows(h int) []string {
 				line += "  " + style.Render(brCut(note, left))
 			}
 		}
-		rows = append(rows, prow{line, i})
+		rows = append(rows, prow{line, i, brSlot{bl.row, bl.indent, "before \"" + brCut(bl.text, 20) + "\""}})
 		if bl.holds {
 			open = append(open, bl)
 		}
 	}
 	closeTo(0)
+	end := brSlot{len(m.buf.Lines), "", "at the end"}
+	if n := len(m.buf.Lines); n > 0 && len(m.buf.Lines[n-1]) == 0 {
+		end.row = n - 1 // before the empty last line: the file keeps its last newline
+	}
+	s.bd.endSlot = &end
 	if len(blocks) == 0 {
-		rows = append(rows, prow{dim.Render(" No blocks yet. Enter (or a letter) opens the tray of bricks."), -1})
+		rows = append(rows, prow{dim.Render(" No blocks yet. Enter (or a letter, or a click on + Add) opens the tray."), -1, end})
+	}
+	rows = append(rows, prow{"", -1, end}) // the place after everything
+	for i := range rows { // where a dragged block or brick would land
+		if d := s.bd.drop; d != nil && s.bd.drag != nil && rows[i].slot == *d {
+			marker := hot.Render("➤ ") + st(cBG, cEmber).Render(" lands here: "+d.label+" ")
+			if rows[i].s == "" {
+				rows[i].s = marker
+			} else {
+				rows[i].s = marker + " " + rows[i].s
+			}
+		}
 	}
 
 	// the program box, scrolled to keep the chosen block in sight
@@ -735,15 +786,33 @@ func (m *Model) builderRows(h int) []string {
 		r := ""
 		if i < len(rows) {
 			r = rows[i].s
+			kind := "slot"
+			row := -1
+			if rows[i].block >= 0 {
+				kind, row = "block", blocks[rows[i].block].row
+			}
+			s.bd.hits = append(s.bd.hits, brHit{y: textTop + 2 + i - first, x0: 1, x1: progW - 1, kind: kind, row: row, slot: rows[i].slot})
 		}
 		left = append(left, dim.Render("│")+fit(r, progW-2, text)+dim.Render("│"))
 	}
 	left = append(left, dim.Render("└"+strings.Repeat("─", progW-2)+"┘"))
+	if s.bd.layout { // the window drawn in text instead: the blocks' rows aren't on screen
+		kept := s.bd.hits[:0]
+		for _, hh := range s.bd.hits {
+			if hh.kind != "block" && hh.kind != "slot" {
+				kept = append(kept, hh)
+			}
+		}
+		s.bd.hits = kept
+		left = m.brLayoutBox(progW, h, textTop+1, 0)
+	}
 
 	// the tray, or the form
+	s.bd.trayX = progW + 1
 	right := m.builderSide(trayW, h, text, dim, hot, chosen)
-	out := make([]string, h)
-	for i := range out {
+	out := make([]string, h+1)
+	out[0] = fit(toolbar, w, text)
+	for i := 0; i < h; i++ {
 		l, r := "", ""
 		if i < len(left) {
 			l = left[i]
@@ -751,7 +820,7 @@ func (m *Model) builderRows(h int) []string {
 		if i < len(right) {
 			r = right[i]
 		}
-		out[i] = fit(l, progW, text) + " " + fit(r, trayW, text)
+		out[i+1] = fit(l, progW, text) + " " + fit(r, trayW, text)
 	}
 	return out
 }
@@ -792,6 +861,7 @@ func (m *Model) builderSide(w, h int, text, dim, hot, chosen lipgloss.Style) []s
 			body = append(body, dim.Render(" letters: ")+hot.Render(s.bd.filter))
 		}
 		var lines []string
+		var lineItem []int // the item each line shows (-1: a heading)
 		pickedAt := 0
 		group := ""
 		for i, it := range items {
@@ -805,6 +875,7 @@ func (m *Model) builderSide(w, h int, text, dim, hot, chosen lipgloss.Style) []s
 			if g != group && (s.bd.filter == "" || g != "bricks" || group != "") {
 				group = g
 				lines = append(lines, dim.Render(" ── "+g+" ──"))
+				lineItem = append(lineItem, -1)
 			}
 			label := brCut(it.label, w-4)
 			if i == min(s.bd.pick, len(items)-1) {
@@ -813,6 +884,7 @@ func (m *Model) builderSide(w, h int, text, dim, hot, chosen lipgloss.Style) []s
 			} else {
 				lines = append(lines, " "+text.Render(" "+label))
 			}
+			lineItem = append(lineItem, i)
 		}
 		if len(items) == 0 {
 			lines = append(lines, dim.Render(" Nothing fits those letters."))
@@ -823,11 +895,17 @@ func (m *Model) builderSide(w, h int, text, dim, hot, chosen lipgloss.Style) []s
 			first = min(pickedAt-room+2, len(lines)-room)
 		}
 		if first > 0 {
-			lines[first] = dim.Render(" ▲ more above")
+			lines[first], lineItem[first] = dim.Render(" ▲ more above"), -1
 		}
 		if len(lines)-first > room {
-			lines = lines[:first+room]
-			lines[len(lines)-1] = dim.Render(" ▼ more below")
+			lines, lineItem = lines[:first+room], lineItem[:first+room]
+			lines[len(lines)-1], lineItem[len(lines)-1] = dim.Render(" ▼ more below"), -1
+		}
+		for k := first; k < len(lines); k++ { // each brick shown can be clicked or dragged
+			if lineItem[k] >= 0 {
+				s.bd.hits = append(s.bd.hits, brHit{y: textTop + 2 + len(body) + k - first, x0: s.bd.trayX + 1,
+					x1: s.bd.trayX + w - 1, kind: "item", item: lineItem[k]})
+			}
 		}
 		body = append(body, lines[first:]...)
 		body = append(body, "", dim.Render(" ↑↓ pick · Enter add"), dim.Render(" Tab where · Esc close"))
@@ -892,7 +970,7 @@ func (m *Model) builderBook(d map[string]any) {
 // without taking the keys (a Hyprland rule for the app id brick-preview), and
 // closes when the builder does (or sy quits).
 
-const brPreviewRule = `hl.window_rule({ name = "brick-preview", match = { class = "^brick-preview$" }, float = true, no_initial_focus = true, pin = true, move = "monitor_w-window_w-40 monitor_h-window_h-70" })`
+const brPreviewRule = `hl.window_rule({ name = "brick-preview", match = { class = "^brick-preview$" }, float = true, no_initial_focus = true, move = "monitor_w-window_w-40 monitor_h-window_h-70" })`
 
 // brPreviewWanted: after a check, should the live window be built again (or closed)?
 func (m *Model) brPreviewWanted(d map[string]any) tea.Cmd {
@@ -975,3 +1053,5 @@ func (m *Model) brPreviewStop() {
 	}
 	s.bd.preview, s.bd.shownV, brPreviewNow = nil, 0, nil
 }
+
+func brNewGroup() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
