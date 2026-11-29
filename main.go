@@ -105,6 +105,7 @@ func main() {
 	}
 	m.saveLastOpen()
 	closeIdleSyTerms() // its idle sy term panes go too: the window closes (syterm.go)
+	brPreviewQuit()    // and brick's live window (brick_builder.go)
 	codexShadeDrop()   // the desktop shader may cover it again (codex_shade.go)
 	for _, t := range m.tabs {
 		if t.buf.Draft && fileExists(t.buf.Path) {

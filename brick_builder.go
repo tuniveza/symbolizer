@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -57,7 +58,7 @@ type brBuilder struct {
 	asked    bool
 	suggest  map[string]any // what brick read the tray's typed words as (round 6: language.py)
 	preview  *exec.Cmd      // the program's window, live beside the builder (round 4)
-	shownV   int       // the text version the preview was built from
+	shownV   int       // the text version the preview was built from, plus 1 (0: none)
 	ruled    bool      // Hyprland was told how to place it
 }
 
@@ -903,10 +904,10 @@ func (m *Model) brPreviewWanted(d map[string]any) tea.Cmd {
 		m.brPreviewStop()
 		return nil
 	}
-	if !yes(d, "ok") || s.bd.shownV == s.checkedV {
+	if !yes(d, "ok") || s.bd.shownV == s.checkedV+1 {
 		return nil // it doesn't build: the window shows the last one that did
 	}
-	s.bd.shownV = s.checkedV
+	s.bd.shownV = s.checkedV + 1 // +1: an untouched file is version 0, and 0 means nothing is shown
 	return m.brickAsk("preview", map[string]any{"text": m.buf.Text(), "path": m.buf.Path})
 }
 
@@ -925,13 +926,46 @@ func (m *Model) brPreviewRun(program string) {
 		cmd.Dir = filepath.Dir(m.buf.Path)
 	}
 	cmd.Env = append(os.Environ(), "BRICK_APP_ID=brick-preview")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM} // gone when sy goes
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // its own group: stopped as one (brPreviewStop, and at quit)
 	if err := cmd.Start(); err != nil {
 		m.sayErr("The live window couldn't start: " + err.Error())
+		brPreviewLog("couldn't start " + program + ": " + err.Error())
 		return
 	}
 	s.bd.preview = cmd
-	go cmd.Wait() // never left a zombie
+	brPreviewNow = cmd.Process
+	brPreviewLog(fmt.Sprintf("started %s (pid %d)", program, cmd.Process.Pid))
+	go func() { // never left a zombie, and an early end is written down
+		started := time.Now()
+		err := cmd.Wait()
+		brPreviewLog(fmt.Sprintf("pid %d ended after %s: %v", cmd.Process.Pid, time.Since(started).Round(time.Millisecond), err))
+	}()
+}
+
+// brPreviewNow: the live window's process, for sy's quit (main.go) to close it too.
+var brPreviewNow *os.Process
+
+// brPreviewQuit: sy is closing: the live window goes with it.
+func brPreviewQuit() {
+	if brPreviewNow != nil {
+		_ = syscall.Kill(-brPreviewNow.Pid, syscall.SIGTERM)
+	}
+}
+
+// brPreviewLog notes what the live window did, in ~/.cache/sy-brick-preview.log (the last 200 lines).
+func brPreviewLog(line string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	path := filepath.Join(home, ".cache", "sy-brick-preview.log")
+	old, _ := os.ReadFile(path)
+	lines := strings.Split(strings.TrimRight(string(old), "\n"), "\n")
+	if len(lines) > 200 {
+		lines = lines[len(lines)-200:]
+	}
+	lines = append(lines, time.Now().Format("15:04:05 ")+line)
+	_ = os.WriteFile(path, []byte(strings.TrimLeft(strings.Join(lines, "\n"), "\n")+"\n"), 0o644)
 }
 
 func (m *Model) brPreviewStop() {
@@ -939,5 +973,5 @@ func (m *Model) brPreviewStop() {
 	if s.bd.preview != nil && s.bd.preview.Process != nil {
 		_ = syscall.Kill(-s.bd.preview.Process.Pid, syscall.SIGTERM) // its whole group
 	}
-	s.bd.preview, s.bd.shownV = nil, 0
+	s.bd.preview, s.bd.shownV, brPreviewNow = nil, 0, nil
 }

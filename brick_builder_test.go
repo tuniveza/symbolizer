@@ -247,6 +247,22 @@ func TestBuilderHasNoTextCursor(t *testing.T) {
 	}
 }
 
+func TestBuilderAsksForTheLiveWindowOfAnUntouchedFile(t *testing.T) {
+	m := newTest(t, "open a window called Live, 360 by 240\nmake a button called start saying Go at 30 40\n")
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.mode = brickMode
+	m.hl.brick = true
+	s := m.br()
+	s.bd.asked = true
+	m.buf.version = 0 // opened, not edited
+	s.checkedV = 0
+	s.watch = map[string]any{"ok": true, "window": true, "things": []any{}}
+	press(m, "alt+b")
+	if s.bd.shownV != 1 {
+		t.Fatalf("the builder should ask for the live window of version 0 (shownV=%d)", s.bd.shownV)
+	}
+}
+
 func TestBuilderGivesTheTextBack(t *testing.T) {
 	m := newBuilderTest(t, "write a\n")
 	press(m, "alt+b")

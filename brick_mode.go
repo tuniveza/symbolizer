@@ -212,6 +212,9 @@ func (m *Model) brickAnswer(a brickMsg) tea.Cmd {
 	case "book":
 		m.builderBook(d)
 	case "preview":
+		if str(d, "program") == "" {
+			brPreviewLog(fmt.Sprintf("no program to show: window=%v problems=%v", d["window"], d["problems"]))
+		}
 		m.brPreviewRun(str(d, "program"))
 	case "suggest":
 		s.bd.suggest = d
