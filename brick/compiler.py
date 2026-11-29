@@ -29,6 +29,7 @@ from expressions import Emitter, Parser, Problem, item_kind, read_condition, rea
 from reader import Word, group_parts, split_line
 from runtime import LIST_SIZE
 from spelling import slip_of
+from world import World
 
 FILLER = {"please", "pls", "now", "also", "just", "then", "and", "so", "ok", "okay", "computer",
           "can", "could", "would", "will", "you", "kindly", "ahead", "i", "want", "need", "to",
@@ -139,6 +140,8 @@ class Compiler(Actions, Window, BitWords):
         self.notes = []                # "Note: line 3: 'scroe' looks like 'score'." for likely typos
         self.line_number = 0
         self.dictionary_starts = dictionary.first_words("action", "loop")    # scribble, inquire, turn ...
+        self.world = World()           # the universe: the live map of things, and every brick built as a move
+        self.direction = ""            # the words of the direction being built, for the move it becomes
         self.gui_setup()               # brick's own windows (bitwords.py): off until the text talks about them
 
     # ---- the whole program ----
@@ -149,6 +152,7 @@ class Compiler(Actions, Window, BitWords):
         Raises Problem listing every line that needs fixing."""
         from trainer import mind
         lines, notes = text.split("\n"), []
+        self.typed = list(lines)               # the lines as typed, for the moves (world.py)
         for number, raw in enumerate(lines, 1):
             line = raw.strip()
             if not line or line.startswith("#") or line.endswith(":") or teach.read_definition(line) or \
@@ -170,6 +174,7 @@ class Compiler(Actions, Window, BitWords):
         return any(teach.match(d, words) is not None for d in self.definitions)
 
     def compile_text(self, text):
+        self.world = World()
         runtime.start(self.a)
         self.erases = bool(VANISHING.search(text))
         self.gui_setup(text)
@@ -308,6 +313,9 @@ class Compiler(Actions, Window, BitWords):
             self.note_slip(name, self.own_names())          # "set scroe to 5" when there's a score
         place = self.a.reserve(LIST_SIZE if kind.startswith("list") else 8, "name")
         var = Var(name, kind, place)
+        if scope is None:                  # the program's own names go on the map (not a word's or a loop's)
+            self.world.add("list" if kind.startswith("list") else "timer" if kind == "timer" else "name",
+                           called=name.replace("_", " "))
         (scope if scope is not None else self.scopes[0])[name] = var
         self.known_names.add(name)
         return var
@@ -1005,6 +1013,7 @@ class Compiler(Actions, Window, BitWords):
     def compile_action(self, words):
         self.made_before, self.made_just_now = self.made_just_now, None
         self.actions_on[self.line_number] = self.actions_on.get(self.line_number, 0) + 1
+        self.direction = " ".join(w.raw for w in words)
         delay = self.delay_at_start(words)
         if delay:
             self.brick("wait", lambda: self.do_wait(delay[0]))
@@ -1072,12 +1081,22 @@ class Compiler(Actions, Window, BitWords):
         built inside another (a write inside a make) is part of that one."""
         if getattr(self, "in_brick", False):
             return build()
+        uses = self.world.check(name, self.direction)    # does it fit? (brickbook.txt says what it needs: world.py)
+        typed = getattr(self, "typed", [])
+        said = typed[self.line_number - 1].strip() if 0 < self.line_number <= len(typed) else ""
+        self.world.move(self.line_number, name, self.direction, uses, said)
         self.bricks_on.setdefault(self.line_number, []).append(name)
         self.in_brick = True
         try:
-            return build()
+            result = build()
+        except Problem:
+            self.world.building = False
+            self.world.moves.pop()             # a brick that couldn't be built isn't a move
+            raise
         finally:
             self.in_brick = False
+        self.world.built(name)
+        return result
 
     def more_help(self, words, verb):
         """Extra lines for a problem: how to talk about the window, or examples for this verb."""

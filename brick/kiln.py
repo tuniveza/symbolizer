@@ -563,6 +563,7 @@ def build_for_running(text, path):
         trainer.after_build(text, compiler, str(problem), where)          # brick keeps working on it
         return None, folder, str(problem).split("\n"), compiler.notes
     trainer.after_build(text, compiler, where=where)                       # what it fixed, it learns to keep
+    compiler.world.log(path or where)                                       # its moves, for learning words -> moves
     if os.path.isdir(output):
         return None, folder, [f"There's already a folder called {output}. Rename the .txt file or the folder."], []
     with open(output, "wb") as f:

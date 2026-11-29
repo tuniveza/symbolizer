@@ -267,6 +267,7 @@ class BitWords:
             self.gui_slot(name)
 
     def gui_need_window(self):
+        self.world.add("window")
         self.gui_use()
         self.a.call("bww_window")
 
@@ -1581,6 +1582,7 @@ class BitWords:
         a.address(RCX, slot)
         a.store(RCX, 0, RAX)
         self.gui_order.append(elem)
+        self.world.add(KIND_NAMES[kind], called=shown, lives_in=self.world.find("window").name)
         if name:
             self.gui_names[name.lower()] = elem
         for text in texts:

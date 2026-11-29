@@ -1,0 +1,429 @@
+# The brick book. Every brick brick can build, one block each. Read by brickbook.py.
+#
+#   needs     things that must exist first        creates   things it adds to the world
+#   changes   what it alters                      holes     what fills it
+#   bytes     frozen hex with holes, other bricks laid in turn ("show text, text = ..."; "exit"),
+#             or "made by ..." while code still builds it
+#   try       a program that uses it              prints    what that program prints (lines split by " / ")
+#
+# Window bricks are only built by the test (their windows are tested in test_bitwords.py).
+# Frozen bricks never change once proven. Add a new brick instead of rewriting an old one.
+
+families
+  console        is place to show text
+  window         is place to show things
+  button         is gui element
+  canvas         is gui element
+  menu           is gui element
+  tabs           is gui element
+  text           is gui element
+  box            is gui element
+  input_box      is gui element
+  3D_view        is gui element
+  gui_element    is thing with a position
+  name           is stored value
+  list           is stored value
+  timer          is stored value
+
+# ---------------- pieces: only ever part of other bricks ----------------
+
+show text
+  piece
+  needs    console
+  changes  console text
+  holes    text
+  bytes    48 B8 <text:address> E8 ->write_text
+
+exit
+  piece
+  changes  the program ends
+  bytes    B8 3C 00 00 00 BF 00 00 00 00 0F 05
+
+# ---------------- console: frozen ----------------
+
+beep
+  needs    console
+  changes  console sound
+  bytes    show text, text = "\a"
+  try      beep
+  prints   -
+
+blank
+  needs    console
+  changes  console text
+  bytes    show text, text = "\n"
+  try      write a / blank line / write b
+  prints   a / / b
+
+stop
+  needs    console
+  changes  console colours, the program ends
+  bytes    show text, text = "\x1b[0m"; exit
+  try      write hi / stop / write never
+  prints   hi
+
+# ---------------- console: still built by code ----------------
+
+write
+  needs    console
+  changes  console text
+  holes    what to write, colour, place, case, how many times
+  bytes    made by do_write in actions.py (plain text: show text)
+  try      write hello twice
+  prints   hello / hello
+
+clear
+  needs    console
+  changes  console text, or a list
+  holes    the screen or a list
+  bytes    made by do_clear in actions.py (the screen: show text, text = "\x1b[2J\x1b[H")
+  try      make a list called pets / add cat to pets / clear pets / write how many in pets
+  prints   0
+
+empty
+  needs    list
+  changes  list
+  holes    which list
+  bytes    made by do_empty in actions.py
+  try      make a list called pets / add cat to pets / empty pets / write how many in pets
+  prints   0
+
+ask
+  needs    console
+  creates  name
+  changes  console text
+  holes    the question, the name for the answer
+  bytes    made by do_ask in actions.py
+  try      ask "who are you?" as name / write hi name
+  prints   -
+  note     it waits for typing, so the test only builds it
+
+wait
+  needs    console
+  holes    how long, or for a key or enter
+  bytes    made by do_wait in actions.py
+  try      wait 1 second / write done
+  prints   done
+
+press
+  needs    console
+  holes    enter or any key
+  bytes    made by do_press in actions.py
+  try      press enter / write done
+  prints   -
+  note     it waits for a key, so the test only builds it
+
+colour
+  needs    console
+  changes  console colours
+  holes    the colour
+  bytes    made by do_colour in actions.py
+  try      colour red / write hot
+  prints   hot
+
+bold
+  needs    console
+  changes  console colours
+  bytes    made by do_bold in actions.py
+  try      bold / write loud
+  prints   loud
+
+plain
+  needs    console
+  changes  console colours
+  bytes    made by do_plain in actions.py
+  try      bold / plain / write quiet
+  prints   quiet
+
+move
+  needs    console
+  changes  where the console writes next, or the console's window
+  holes    where to
+  bytes    made by do_move in actions.py
+  try      move to the bottom of the screen / write low
+  prints   low
+
+place
+  needs    console
+  changes  the console's window, or a list
+  holes    where to
+  bytes    made by do_place in actions.py
+  try      place the console on the left side of the screen
+  prints   -
+
+resize
+  needs    console
+  changes  the console's window
+  holes    the size
+  bytes    made by do_resize in actions.py
+  try      resize the console to 800 by 600
+  prints   -
+
+name
+  needs    console
+  creates  name
+  changes  the console's title, or a name
+  holes    the new name
+  bytes    made by do_name in actions.py
+  try      name the console My Game
+  prints   -
+
+leave
+  needs    console
+  changes  the loop ends
+  bytes    made by do_leave in actions.py
+  try      repeat 3 times: /   write a /   leave the loop / write b
+  prints   a / b
+
+repeat
+  needs    console
+  holes    how many times, what
+  bytes    made by do_repeat in actions.py: it only says how to write a loop. Loops themselves come in round 2.
+  try      -
+
+start
+  needs    console
+  creates  timer
+  holes    the timer's name
+  bytes    made by do_start in actions.py
+  try      start a timer as t / write done
+  prints   done
+
+# ---------------- stored values ----------------
+
+set
+  needs    console
+  creates  name
+  changes  name
+  holes    the name, the value
+  bytes    made by do_set in actions.py
+  try      set score to 5 / write score
+  prints   5
+
+make
+  needs    console
+  creates  name, list
+  holes    what to make, its name
+  bytes    made by do_make in actions.py
+  try      make a variable called x / set it to 3 / write x
+  prints   3
+
+remember
+  needs    console
+  creates  name, list
+  holes    the name, the value
+  bytes    made by do_remember in actions.py
+  try      remember a list called pets / add cat to pets / write pets
+  prints   cat
+
+add
+  needs    console
+  changes  name, list
+  holes    what to add, where to
+  bytes    made by do_add in actions.py
+  try      set score to 1 / add 2 to score / write score
+  prints   3
+
+put
+  needs    console
+  changes  name, list
+  holes    what to put, where to
+  bytes    made by do_put in actions.py
+  try      make a list called pets / put dog in pets / write pets
+  prints   dog
+
+push
+  needs    list
+  changes  list
+  holes    what to push, which list
+  bytes    made by do_push in actions.py
+  try      make a list called pets / push dog onto pets / write pets
+  prints   dog
+
+take
+  needs    console
+  changes  name, list
+  holes    what to take, from where
+  bytes    made by do_take in actions.py
+  try      set lives to 3 / take 1 from lives / write lives
+  prints   2
+
+subtract
+  needs    name
+  changes  name
+  holes    how much, from which name
+  bytes    made by do_subtract in actions.py
+  try      set lives to 3 / subtract 1 from lives / write lives
+  prints   2
+
+increase
+  needs    name
+  changes  name
+  holes    which name, by how much
+  bytes    made by do_increase in actions.py
+  try      set score to 1 / increase score by 4 / write score
+  prints   5
+
+remove
+  needs    console
+  changes  list, or a file
+  holes    what to remove, from where
+  bytes    made by do_remove in actions.py
+  try      make a list called pets / add cat to pets / add dog to pets / remove the first from pets / write pets
+  prints   dog
+
+count
+  needs    console
+  changes  console text
+  holes    from, to
+  bytes    made by do_count in actions.py
+  try      count to 3
+  prints   1 / 2 / 3
+
+disappear
+  needs    console
+  changes  console text
+  holes    what goes, after how long
+  bytes    made by make_disappear in actions.py
+  try      write hi in the middle of the screen / make it disappear
+  prints   -
+
+your word
+  needs    console
+  holes    the words your new word was given
+  bytes    made by use_word in compiler.py: your word's own lines, built once and called
+  try      to greet someone means write hi someone / greet Bob
+  prints   hi Bob
+
+# ---------------- files ----------------
+
+save
+  needs    console
+  creates  file
+  changes  file
+  holes    what to save, the file
+  bytes    made by do_save in actions.py
+  try      save hello to note.txt / load note.txt as n / write n
+  prints   hello
+
+load
+  needs    console
+  creates  name
+  holes    the file, the name
+  bytes    made by do_load in actions.py
+  try      save hello to note.txt / load note.txt as n / write n
+  prints   hello
+
+delete
+  needs    console
+  changes  file
+  holes    the file
+  bytes    made by do_delete in actions.py
+  try      save hi to gone.txt / delete gone.txt / write ok
+  prints   -
+  note     it asks "Are you sure?" first, so the test only builds it
+
+# ---------------- the brain: links between words ----------------
+
+link
+  needs    console
+  changes  the brain's links
+  holes    the words to link
+  bytes    made by do_link in actions.py
+  try      link apple to fruit / write done
+  prints   done
+
+unlink
+  needs    console
+  changes  the brain's links
+  holes    the words to unlink
+  bytes    made by do_unlink in actions.py
+  try      link apple to fruit / unlink apple from fruit / write done
+  prints   done
+
+forget
+  needs    console
+  changes  the brain's links
+  holes    the word or link to forget
+  bytes    made by do_forget in actions.py
+  try      link apple to fruit / forget apple / write done
+  prints   done
+
+learn
+  needs    console
+  changes  the brain's links
+  holes    the words to learn from
+  bytes    made by do_learn in actions.py
+  try      learn "red apples are sweet" / write done
+  prints   done
+
+# ---------------- brick's own window (bitwords.py) ----------------
+
+window window open plan
+  needs    console
+  creates  window
+  holes    title, size, colour, where
+  bytes    made by window_open_plan in bitwords.py
+  try      open a window called Hello 400 by 300
+
+window window phrase
+  needs    window
+  changes  window
+  holes    what to change about the window
+  bytes    made by read_window_phrase in bitwords.py
+  try      open a window / make the window red
+
+window make
+  needs    window
+  creates  gui element
+  holes    kind, name, text, place, size, looks
+  bytes    made by read_make in bitwords.py
+  try      open a window / make a button called start
+
+window change
+  needs    gui element
+  changes  gui element
+  holes    which element, what to change
+  bytes    made by read_change in bitwords.py
+  try      open a window / make a button called start / make start red
+
+window set field
+  needs    gui element
+  changes  gui element
+  holes    which element, which setting, the value
+  bytes    made by read_set_field in bitwords.py
+  try      open a window / make a button called start / set the text of start to Go
+
+window draw plan
+  needs    canvas
+  changes  canvas
+  holes    shape, colour, place, size
+  bytes    made by draw_plan in bitwords.py
+  try      open a window / make a canvas called board 400 by 300 / draw a red circle on board at 50 50, 30 by 30
+
+window write in window
+  needs    window
+  creates  gui element
+  holes    the text, where
+  bytes    made by write_in_window in bitwords.py
+  try      open a window / write hello in the window
+
+window write on canvas
+  needs    canvas
+  changes  canvas
+  holes    the text, where
+  bytes    made by write_on_canvas in bitwords.py
+  try      open a window / make a canvas called board 400 by 300 / write hi on board at 10 10
+
+window event wait
+  needs    window
+  holes    what to wait for
+  bytes    made by read_event_wait in bitwords.py
+  try      open a window / make a button called start / wait until start is clicked
+
+window gl
+  needs    window
+  creates  3D view
+  holes    the 3D words
+  bytes    made by read_gl in bitwords.py (glspace.py)
+  try      open a window / make a 3d view called scene 300 by 300 / add a red cube

@@ -19,6 +19,10 @@
   brick teach zap means write a new word for every program: zap hello in red works like write.
                               brick teach: the words you taught; brick unteach zap: forget one.
                               In one program only: write the line zap means write at its top
+  brick map game.txt          the universe: every thing the program has (console 1, window 1, button 1 ...),
+                              every brick it became, in order (its moves), and the bricks that would fit next.
+                              Every build adds its moves to ~/.local/share/symbolizer/brick/moves.log
+  brick book                  the brick book (brickbook.txt): every brick, what it needs, creates and changes
   brick help                  every phrase it understands
   brick help dictionary       every everyday word it knows, and what each means here
                               (brick help dictionary colours: just one group)
@@ -138,6 +142,7 @@ def build(source, output):
         trainer.after_build(text, compiler, str(problem), os.path.basename(source))   # brick keeps working on it
         return None
     trainer.after_build(text, compiler, where=os.path.basename(source))      # what it fixed, it learns to keep
+    compiler.world.log(os.path.abspath(source))                              # its moves, for learning words -> moves
     print("\n".join(compiler.notes), end="\n" if compiler.notes else "")     # likely typos: it still builds
     if os.path.isdir(output):
         print(f"Not built: there's already a folder called {output}. Rename the .txt file or the folder.")
@@ -148,6 +153,42 @@ def build(source, output):
     again = output if "/" in output else "./" + output
     print(f"Built {output} ({len(program):,} bytes). Run it again any time with: {again}", flush=True)
     return compiler
+
+
+def print_book():
+    """brick book: every brick, one line each."""
+    import brickbook
+    for b in brickbook.bricks():
+        kind = "piece " if b.piece else "frozen" if b.frozen() else "code  "
+        parts = [f"needs {', '.join(b.needs)}" if b.needs else "", f"creates {', '.join(b.creates)}" if b.creates else "",
+                 f"changes {', '.join(b.changes)}" if b.changes else ""]
+        print(f"{b.name:<26} {kind}  " + " · ".join(p for p in parts if p))
+
+
+def print_map(name):
+    """brick map game.txt: the universe after building it, its moves, and what fits next."""
+    source = find_source(name if name.endswith(".txt") else name + ".txt") or find_source(name)   # not ./game itself
+    if source is None:
+        print(f"I can't find {name} in {os.getcwd()}.")
+        sys.exit(1)
+    with open(source, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    compiler = Compiler()
+    try:
+        compiler.compile(text)
+    except Problem as problem:
+        print(f"It doesn't build yet, so this is the map up to there:\n{problem}\n")
+    world = compiler.world
+    print("The map\n" + "\n".join("  " + line for line in world.listing().splitlines()))
+    if world.assumed:
+        print("  (added by default: " + ", ".join(world.assumed) + ")")
+    print("\nThe moves")
+    for m in world.moves:
+        uses = ", ".join(m["uses"].values())
+        made = ", ".join(m["made"])
+        print(f"  line {m['line']:<3} {m['brick']:<24} {m['words']}" + (f"   on {uses}" if uses else "")
+              + (f"   made {made}" if made else ""))
+    print("\nBricks that fit next: " + ", ".join(world.fits()))
 
 
 def open_window(program, title, source=None):
@@ -393,6 +434,10 @@ def main():
         for where, kind in zip(written, kinds):
             print(f"Wrote {where}: {gui.MATERIALS[kind]}.")
         return
+    if args[:1] == ["book"]:
+        return print_book()
+    if args[:1] == ["map"] and len(args) == 2:
+        return print_map(args[1])
     if args[:1] in (["help"], ["words"], ["--help"], ["-h"]):
         print(help_text())
         return

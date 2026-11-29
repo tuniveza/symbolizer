@@ -3,6 +3,7 @@
 The Compiler class builds on this; these methods use its a (assembler), emitter,
 value(), store(), set_it(), find(), kind_of() and leave_loop().
 """
+import brickbook
 import difflib
 import re
 
@@ -302,8 +303,7 @@ class Actions:
         return getattr(self, "do_" + (words[0].word or ""), None) if words[0].word in STARTERS else None
 
     def show(self, s):
-        self.a.address(RAX, self.a.text(s))
-        self.a.call("write_text")
+        brickbook.lay(self.a, "show text", {"text": s})        # a frozen brick (brickbook.txt)
 
     # ---- the screen ----
 
@@ -669,18 +669,18 @@ class Actions:
         return start == 0 or k >= 0 and body[k].word in ("the", "your", "my", "our")
 
     def do_blank(self, words):
-        self.show("\n")
+        brickbook.lay(self.a, "blank")
 
     do_new = do_blank
 
     def do_beep(self, words):
-        self.show("\a")
+        brickbook.lay(self.a, "beep")
 
     def do_clear(self, words):
         rest = words[1:]
         if [w.word for w in rest] in ([], ["the", "screen"], ["screen"], ["everything"], ["the", "console"],
                                       ["the", "terminal"], ["console"], ["terminal"]):
-            return self.show("\x1b[2J\x1b[H")
+            return brickbook.lay(self.a, "show text", {"text": "\x1b[2J\x1b[H"})
         rest = rest[starts_with(rest, "the list", "the"):]
         self.empty_list(plain_name(rest))
 
@@ -781,8 +781,7 @@ class Actions:
         if rest - {"the", "program", "game", "app", "now", "here", "everything", "whole", "thing",
                    "it", "playing", "running", "please", "this", "window", "console", "terminal"}:
             raise Problem("'stop' ends the program. To leave a loop instead, say: leave the loop")
-        self.show(RESET)
-        runtime.finish(self.a)
+        brickbook.lay(self.a, "stop")                          # colours back to normal, then the program ends
 
     do_end = do_quit = do_exit = do_stop
 

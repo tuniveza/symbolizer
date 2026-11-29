@@ -1,0 +1,145 @@
+"""Tests for the brick book (brickbook.txt) and the universe (world.py).
+
+Every brick in the book is tried: its program is built, the brick must really be used, and when the book says
+what it prints, the program runs in a pseudo-terminal and must print exactly that.
+
+Usage: python3 tests/test_brickbook.py
+"""
+import ast
+import json
+import os
+import re
+import sys
+import tempfile
+
+from terminal import folder, run
+import brickbook  # noqa: E402 (terminal finds brick)
+from actions import Actions  # noqa: E402
+from asm import Asm  # noqa: E402
+from compiler import Compiler  # noqa: E402
+from expressions import Problem  # noqa: E402
+from world import World  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|[\x07]")
+
+
+def brick_names():
+    """Every brick name the compiler can give a direction (see Compiler.brick)."""
+    names = {getattr(Actions, n).__name__[3:] for n in dir(Actions) if n.startswith("do_")}
+    names |= {"wait", "set", "write", "disappear", "your word"}
+    with open(os.path.join(os.path.dirname(HERE), "bitwords.py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    for node in ast.walk(tree):                         # the window phrases: readers that hand back a plan
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        inner = {n.name for n in node.body if isinstance(n, ast.FunctionDef)}
+        for r in ast.walk(node):
+            if isinstance(r, ast.Return) and (isinstance(r.value, ast.Lambda) or
+                                              isinstance(r.value, ast.Name) and r.value.id in inner):
+                names.add("window " + node.name.replace("read_", "").replace("gui_", "").replace("_", " "))
+                break
+    return names
+
+
+def build_lines(text, where):
+    compiler = Compiler(os.path.join(where, "mywords.txt"), lambda question: "no")
+    program = compiler.compile(text)
+    path = os.path.join(where, "program")
+    with open(path, "wb") as f:
+        f.write(program)
+    os.chmod(path, 0o755)
+    return compiler, path
+
+
+def test_every_brick_is_in_the_book():
+    missing = sorted(brick_names() - {b.name for b in brickbook.bricks()})
+    assert not missing, f"no entry in brickbook.txt for: {missing}"
+
+
+def test_every_frozen_brick_lays():
+    for brick in brickbook.bricks():
+        if brick.frozen():
+            holes = dict.fromkeys(re.findall(r"<(\w+):", brick.bytes), "x")
+            brickbook.lay(Asm(), brick.name, holes)
+
+
+def test_every_brick_works():
+    problems = []
+    for brick in brickbook.bricks():
+        if brick.piece or brick.example in ("", "-"):
+            continue
+        where = folder()
+        try:
+            compiler, path = build_lines(brick.example.replace(" / ", "\n"), where)
+        except Problem as problem:
+            problems.append(f"{brick.name}: didn't build: {problem}")
+            continue
+        used = {name for names in compiler.bricks_on.values() for name in names}
+        if brick.name not in used:
+            problems.append(f"{brick.name}: its program used {sorted(used)}, not {brick.name}")
+            continue
+        if brick.prints in (None, "-"):
+            continue
+        try:
+            screen, code, _ = run(path, seconds=5)
+        except Exception as problem:
+            problems.append(f"{brick.name}: didn't finish: {type(problem).__name__}")
+            continue
+        got = [line.rstrip() for line in ANSI.sub("", screen).strip("\n").split("\n")]
+        want = [line.strip() for line in brick.prints.split("/")]
+        if code != 0 or got != want:
+            problems.append(f"{brick.name}: printed {got} (exit {code}), the book says {want}")
+    assert not problems, "\n    " + "\n    ".join(problems)
+
+
+def test_the_universe_checks_needs():
+    world = World()
+    assert world.find("console").name == "console 1"
+    try:
+        world.check("window draw plan")
+        raise AssertionError("drawing with no canvas should be refused")
+    except Problem as problem:
+        assert "needs a canvas first" in str(problem), problem
+    assert world.check("window make") == {"window": "window 1"}          # the window is a default
+    assert world.assumed == ["window 1"]
+    assert "window change" not in world.fits()                           # nothing to change yet
+    world.add("button", called="start", lives_in="window 1")
+    assert world.check("window change") == {"gui element": "button 1"}   # a button is a gui element
+    assert "window change" in world.fits()
+
+
+def test_the_map_and_the_moves():
+    compiler, _ = build_lines("set score to 5\nopen a window\nmake a button called start\nwrite score",
+                              folder())
+    lines = compiler.world.listing().splitlines()
+    assert lines[0].startswith("console 1"), lines
+    assert any(line.startswith("name 1") and "called: score" in line for line in lines), lines
+    assert any(line.startswith("button 1") and "called: start" in line and "window 1" in line
+               for line in lines), lines
+    moves = [(m["line"], m["brick"]) for m in compiler.world.moves]
+    assert moves == [(1, "set"), (2, "window window open plan"), (3, "window make"), (4, "write")], moves
+    assert compiler.world.moves[2]["made"] == ["button 1"], compiler.world.moves[2]
+    log = os.path.join(tempfile.mkdtemp(), "moves.log")
+    os.environ.pop("BRICK_MOVES")                          # on for this one, into a scratch file
+    try:
+        compiler.world.log("test.txt", log)
+    finally:
+        os.environ["BRICK_MOVES"] = "off"
+    with open(log, encoding="utf-8") as f:
+        logged = [json.loads(line) for line in f]
+    assert [m["brick"] for m in logged] == [m for _, m in moves] and logged[0]["words"] == "set score to 5"
+
+
+if __name__ == "__main__":
+    tests = [value for name, value in list(globals().items()) if name.startswith("test_")]
+    failed = 0
+    for test in tests:
+        try:
+            test()
+            print(f"passed: {test.__name__}")
+        except Exception as problem:
+            failed += 1
+            print(f"FAILED: {test.__name__}: {type(problem).__name__}: {problem}")
+    print(f"{len(tests) - failed} of {len(tests)} tests passed.")
+    sys.exit(1 if failed else 0)

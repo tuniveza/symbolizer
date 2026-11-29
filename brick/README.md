@@ -134,6 +134,17 @@ Unsure of a word? The dictionary, WordNet, ConceptNet and the neurons help.
 Every guess is built and checked before it's used.
 When brick guessed, it tells you how it read the line.
 
+**Bricks.** Every action is a brick: a piece of program with holes.
+[`brickbook.txt`](brickbook.txt) lists them all. Each says what it **needs**, **creates** and **changes**.
+Simple bricks are frozen bytes, like `48 B8 <text:address> E8 ->write_text`.
+
+**The universe.** While it builds, brick keeps a map of every thing the program has
+(`console 1`, `window 1`, `button 1 called start`). A brick only fits if what it needs is on the map.
+Like Lego studs: plain label matching, no guessing. `brick map game.txt` shows the map.
+
+**Moves.** Every brick built is a move. Each build adds its moves to
+`~/.local/share/symbolizer/brick/moves.log`, ready for learning which words go with which moves.
+
 <br>
 
 ## 🧠 It learns
@@ -178,6 +189,8 @@ All it learns is plain text in `trainer/data/`, to read, change or delete.
 | `brick trainer lessons 20` | the language model's readings, taught to the brain |
 | `brick trainer voices 10` | 10 practice lines in the archetypes' voices |
 | `brick trainer narrator on` | the brains' voices (`off`, `status`) |
+| `brick map game.txt` | the universe: its things, its moves, what fits next |
+| `brick book` | every brick, and what it needs, creates and changes |
 | `brick help` | every phrase it knows |
 
 <br>

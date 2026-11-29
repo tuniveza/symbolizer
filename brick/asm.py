@@ -68,6 +68,26 @@ class Asm:
         for part in parts:
             self.code += bytes([part]) if isinstance(part, int) else part
 
+    def template(self, pattern, fills):
+        """Lay down a frozen brick from the brick book: hex bytes with holes, like
+        '48 B8 <text:address> E8 ->write_text'.
+          <name:address>  the 8-byte address of the label in fills[name]
+          <name:n1|n4|n8> the number in fills[name], 1, 4 or 8 bytes
+          ->routine       the 4-byte distance to a routine (after a call E8 or jump E9)"""
+        for part in pattern.split():
+            if part.startswith("->"):
+                self.jumps.append((len(self.code), part[2:]))
+                self.emit(bytes(4))
+            elif part.startswith("<"):
+                name, kind = part[1:-1].split(":")
+                if kind == "address":
+                    self.addresses.append((len(self.code), fills[name]))
+                    self.emit(bytes(8))
+                else:
+                    self.emit(struct.pack({"n1": "<b", "n4": "<i", "n8": "<q"}[kind], fills[name]))
+            else:
+                self.emit(int(part, 16))
+
     def rex(self, wide, reg, rm, force=False):
         value = 0x40 | (8 if wide else 0) | (4 if reg & 8 else 0) | (1 if rm & 8 else 0)
         if value != 0x40 or force:
