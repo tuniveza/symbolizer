@@ -30,6 +30,7 @@ def brick_names():
     names = {getattr(Actions, n).__name__[3:] for n in dir(Actions) if n.startswith("do_")}
     names |= {"wait", "set", "write", "disappear", "your word"}
     names |= {"repeat", "forever", "repeat while", "repeat until", "for each", "if"} | set(EVENT_BRICKS.values())
+    names |= {"kind", "spawn", "remove one"}
     with open(os.path.join(os.path.dirname(HERE), "bitwords.py"), encoding="utf-8") as f:
         tree = ast.parse(f.read())
     for node in ast.walk(tree):                         # the window phrases: readers that hand back a plan

@@ -708,6 +708,10 @@ class Emitter:
         var = self.c.find(name)
         if var is None:
             raise Problem(f"I don't know what '{name}' is yet.")
+        if var.kind == "pool":                       # 'stars': how many are alive (kinds.py)
+            self.a.address(RAX, var.place)
+            self.a.load(RAX, RAX)
+            return "number"
         if var.kind.startswith("list"):
             self.a.address(RAX, var.place)
         else:
@@ -884,6 +888,8 @@ class Emitter:
             self.a.set(RAX, 0)
 
     def emit_count(self, value, unit=None):
+        if value[0] == "name" and getattr(self.c.find(value[1]), "kind", None) == "pool":
+            return self.emit(value)                  # 'how many stars': its count
         kind = self.emit(value)
         if unit in ("words", "lines") and not kind.startswith("list"):
             self.text(kind)

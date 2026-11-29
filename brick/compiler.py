@@ -24,6 +24,7 @@ import teach
 from actions import BRAIN_WORDS, EXAMPLES, RESET, STARTERS, Actions, case_at_end, colour_words, file_name, plain_name, split_at
 from window import WINDOW_HELP, Window
 from bitwords import BitWords
+from kinds import Kinds, kind_words, uses_kind
 from asm import Asm, EQUAL, GREATER, LESS, NOT_GREATER, NOT_LESS, R8, RAX, RCX, RDX
 from elf import wrap
 from expressions import Emitter, Parser, Problem, item_kind, read_condition, read_value
@@ -114,7 +115,7 @@ def otherwise_line(line):
     return found.group(1) if found else None
 
 
-class Compiler(Actions, Window, BitWords):
+class Compiler(Actions, Window, BitWords, Kinds):
     def __init__(self, words_file="mywords.txt", ask_user=input):
         self.a = Asm()
         self.emitter = Emitter(self)
@@ -143,6 +144,7 @@ class Compiler(Actions, Window, BitWords):
         self.dictionary_starts = dictionary.first_words("action", "loop")    # scribble, inquire, turn ...
         self.world = World()           # the universe: the live map of things, and every brick built as a move
         self.direction = ""            # the words of the direction being built, for the move it becomes
+        self.kinds_setup()             # things that come and go: a star has x and y (kinds.py)
         self.gui_setup()               # brick's own windows (bitwords.py): off until the text talks about them
 
     # ---- the whole program ----
@@ -154,10 +156,11 @@ class Compiler(Actions, Window, BitWords):
         from trainer import mind
         lines, notes = text.split("\n"), []
         self.typed = list(lines)               # the lines as typed, for the moves (world.py)
+        kinds = kind_words(text)               # lines about a kind (a star has x and y) stay as typed
         for number, raw in enumerate(lines, 1):
             line = raw.strip()
             if not line or line.startswith("#") or line.endswith(":") or teach.read_definition(line) or \
-                    self.uses_definition(line):
+                    self.uses_definition(line) or uses_kind(line, kinds):
                 continue
             way = mind.read(line, self.words_file)
             if way and way.lower() != line.lower():
@@ -176,6 +179,7 @@ class Compiler(Actions, Window, BitWords):
 
     def compile_text(self, text):
         self.world = World()
+        self.kinds_setup()
         runtime.start(self.a)
         self.erases = bool(VANISHING.search(text))
         self.gui_setup(text)
@@ -270,6 +274,8 @@ class Compiler(Actions, Window, BitWords):
     def compile_line(self, line, block=None, otherwise=None):
         """block: compiles the lines indented under this one; otherwise: compiles the 'otherwise' line after it."""
         self.reading = line                    # the words of a loop, 'if' or event move (see brick)
+        if self.read_kind(line):               # "a star has x, y and speed"
+            return None
         if self.gui_event(line, block):          # "when start is clicked, ...", "every 2 seconds, ..."
             return None
         definition = teach.read_definition(line)
@@ -326,6 +332,8 @@ class Compiler(Actions, Window, BitWords):
         """Save the value in rax under name (made if it's new). rax is kept."""
         a = self.a
         var = self.find(name)
+        if var is not None and var.kind == "pool":
+            raise Problem(f"'{name}' is how many are alive. It changes when one is made or removed.")
         if var is None:
             var = self.new_var(name, kind)
         a.push(RAX)
@@ -670,6 +678,9 @@ class Compiler(Actions, Window, BitWords):
             words = words[1:]
         else:
             return None
+        if words and words[0].word in getattr(self, "kinds", {}) and (len(words) == 1 or words[1].word not in
+                                                                      ("in", "of", "on", "from")):
+            return words[0].word, ("kind", words[0].word), self.drop_filler(words[1:]) or None    # "for each star"
         if len(words) >= 4 and words[1].word == "from":
             return self.read_range(words[0].word, words[2:])
         if len(words) < 3 or words[1].word not in ("in", "of", "on"):
@@ -889,6 +900,8 @@ class Compiler(Actions, Window, BitWords):
         return self.brick("for each", lambda: self.build_for_each(name, source, body), holds=True)
 
     def build_for_each(self, name, source, body):
+        if source[0] == "kind":
+            return self.kind_loop(self.kinds[source[1]], body)
         if source[0] == "range":
             return self.count_through(name, source[1], source[2], body)
         a = self.a
@@ -1026,6 +1039,12 @@ class Compiler(Actions, Window, BitWords):
             self.brick("wait", lambda: self.do_wait(delay[0]))
             return self.compile_action(delay[1])
         words = self.drop_filler(words)
+        spawn = self.read_spawn(words)          # "make a star with x 5" (kinds.py)
+        if spawn:
+            return self.brick("spawn", lambda: self.spawn(*spawn))
+        gone = self.read_remove(words)          # "remove that star", in 'for each star'
+        if gone:
+            return self.brick("remove one", lambda: self.remove_one(gone))
         if self.vanishes(words):
             return self.brick("disappear", self.make_disappear)
         words = self.same_as(words)

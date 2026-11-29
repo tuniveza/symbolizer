@@ -142,7 +142,18 @@ Simple bricks are frozen bytes, like `48 B8 <text:text> E8 ->write_text`.
 (`console 1`, `window 1`, `button 1 called start`). A brick only fits if what it needs is on the map.
 Like Lego studs: plain label matching, no guessing. `brick map game.txt` shows the map.
 
-**Moves.** Every brick built is a move. Each build adds its moves to
+**Things that come and go.** Bullets, enemies, stars: a kind and its pool of up to 1000.
+
+```text
+a star has x, y and speed
+make a star with x 5 and speed 1
+for each star:
+  add its speed to its y
+  if its y is more than 20, remove that star
+write how many stars
+```
+
+**Moves.** Every brick built is a move. A loop's bricks are moves inside it. Each build adds its moves to
 `~/.local/share/symbolizer/brick/moves.log`, ready for learning which words go with which moves.
 
 <br>

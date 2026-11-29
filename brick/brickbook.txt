@@ -25,6 +25,7 @@ families
   name           is stored value
   list           is stored value
   timer          is stored value
+  pool           is stored value
 
 # ---------------- pieces: only ever part of other bricks ----------------
 
@@ -227,6 +228,7 @@ for each
   bytes    made by build_for_each in compiler.py
   try      make a list called pets / add cat to pets / add dog to pets / for each pet in pets write pet
   prints   cat / dog
+  note     also every star alive: 'for each star' (kinds.py), its numbers as its x, its y ...
 
 if
   needs    console
@@ -349,6 +351,32 @@ your word
   bytes    made by use_word in compiler.py: your word's own lines, built once and called
   try      to greet someone means write hi someone / greet Bob
   prints   hi Bob
+
+# ---------------- things that come and go (kinds.py) ----------------
+
+kind
+  needs    console
+  creates  pool
+  holes    the kind's name, its numbers
+  bytes    made by make_kind in kinds.py: a pool of 1000 places, how many are alive first
+  try      a star has x and y / make a star with x 4 / write how many stars
+  prints   1
+
+spawn
+  needs    pool
+  changes  pool
+  holes    which kind, its numbers
+  bytes    made by spawn in kinds.py: not made when 1000 are alive
+  try      a star has x and y / make a star with x 4 / make a star / write stars
+  prints   2
+
+remove one
+  needs    pool
+  changes  pool
+  holes    which kind (the one 'for each' is on)
+  bytes    made by remove_one in kinds.py: the ones after it move down a place
+  try      a star has x / make a star with x 1 / make a star with x 2 / for each star: /   if its x is 1, remove that star / for each star, write its x
+  prints   2
 
 # ---------------- files ----------------
 
