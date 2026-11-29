@@ -49,9 +49,9 @@ class World:
     def __init__(self, kind="console"):
         self.kind = kind
         self.things = []
-        self.moves = []                    # {"line", "brick", "words", "said", "uses", "made"}
+        self.moves = []                    # {"number", "line", "brick", "words", "said", "uses", "made", "inside"}
         self.assumed = []                  # defaults the world added: "window 1"
-        self.building = False              # is a brick being built? Then what's added is what it made
+        self.building = []                 # the moves being built, innermost last: what's added is what it made
         self.add("console")
 
     # ---- the map ----
@@ -65,7 +65,7 @@ class World:
         thing = Thing(kind, f"{kind} {number}", called, lives_in)
         self.things.append(thing)
         if self.building:
-            self.moves[-1]["made"].append(thing.name)
+            self.building[-1]["made"].append(thing.name)
         return thing
 
     def find(self, kind, words=""):
@@ -104,20 +104,26 @@ class World:
                 all(self.find(need) or need in DEFAULTS for need in b.needs)]
 
     def move(self, line, name, words, uses, said=""):
-        """A brick that fits is about to be built: it's a move. Call built() once it's done.
-        words: the direction as brick read it; said: the whole line as it was typed."""
-        self.moves.append({"line": line, "brick": name, "words": words, "said": said, "uses": uses, "made": []})
-        self.building = True
+        """A brick that fits is about to be built: it's a move. Call built() once it's done, or undo().
+        words: the direction as brick read it; said: the whole line as it was typed. A move made while a
+        brick that holds others is being built (a loop, an 'if', an event) is inside that one."""
+        move = {"number": len(self.moves) + 1, "line": line, "brick": name, "words": words, "said": said,
+                "uses": uses, "made": [], "inside": self.building[-1]["number"] if self.building else None}
+        self.moves.append(move)
+        self.building.append(move)
 
     def built(self, name):
         """The brick is built. A default thing it creates (the window) is on the map now, if code didn't add it."""
-        self.building = False
         brick = brickbook.get(name)
         for kind in brick.creates if brick else ():
             if kind in DEFAULTS and not self.find(kind):
-                self.building = True
                 self.add(kind)
-                self.building = False
+        self.building.pop()
+
+    def undo(self):
+        """The brick being built couldn't be: it isn't a move, nor is anything made inside it."""
+        move = self.building.pop()
+        del self.moves[move["number"] - 1:]
 
     def log(self, program, path=LOG):
         """Add this build's moves to the move log, one JSON line per move, for learning words -> moves later."""

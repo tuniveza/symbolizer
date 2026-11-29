@@ -70,17 +70,25 @@ class Asm:
 
     def template(self, pattern, fills):
         """Lay down a frozen brick from the brick book: hex bytes with holes, like
-        '48 B8 <text:address> E8 ->write_text'.
-          <name:address>  the 8-byte address of the label in fills[name]
+        '48 B8 <text:text> E8 ->write_text'.
+          <name:text>     the 8-byte address of a text (fills[name] is the text's label)
+          <name:address>  the 8-byte address of the label in fills[name] (a place in space, or code)
+          <name:jump>     the 4-byte distance to the label in fills[name] (after a jump or call opcode)
           <name:n1|n4|n8> the number in fills[name], 1, 4 or 8 bytes
-          ->routine       the 4-byte distance to a routine (after a call E8 or jump E9)"""
+          ->routine       the 4-byte distance to a library routine
+          @name           the label in fills[name] is here"""
         for part in pattern.split():
-            if part.startswith("->"):
-                self.jumps.append((len(self.code), part[2:]))
+            if part.startswith("@"):
+                self.label(fills[part[1:]])
+            elif part.startswith("->") or part.endswith(":jump>"):
+                jumps_always = self.code[-1:] == b"\xe9"
+                self.jumps.append((len(self.code), part[2:] if part.startswith("->") else fills[part[1:-6]]))
                 self.emit(bytes(4))
+                if jumps_always:
+                    self.stops.add(len(self.code))          # nothing runs on into what follows (as jump() notes)
             elif part.startswith("<"):
                 name, kind = part[1:-1].split(":")
-                if kind == "address":
+                if kind in ("text", "address"):
                     self.addresses.append((len(self.code), fills[name]))
                     self.emit(bytes(8))
                 else:

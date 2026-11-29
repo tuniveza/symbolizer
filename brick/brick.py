@@ -183,10 +183,13 @@ def print_map(name):
     if world.assumed:
         print("  (added by default: " + ", ".join(world.assumed) + ")")
     print("\nThe moves")
+    depth = {}
     for m in world.moves:
+        depth[m["number"]] = depth.get(m["inside"], -1) + 1 if m["inside"] else 0
         uses = ", ".join(m["uses"].values())
         made = ", ".join(m["made"])
-        print(f"  line {m['line']:<3} {m['brick']:<24} {m['words']}" + (f"   on {uses}" if uses else "")
+        brick = "  " * depth[m["number"]] + m["brick"]
+        print(f"  line {m['line']:<3} {brick:<26} {m['words']}" + (f"   on {uses}" if uses else "")
               + (f"   made {made}" if made else ""))
     print("\nBricks that fit next: " + ", ".join(world.fits()))
 

@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 
+import brickbook
 import dictionary
 import runtime
 import teach
@@ -268,6 +269,7 @@ class Compiler(Actions, Window, BitWords):
 
     def compile_line(self, line, block=None, otherwise=None):
         """block: compiles the lines indented under this one; otherwise: compiles the 'otherwise' line after it."""
+        self.reading = line                    # the words of a loop, 'if' or event move (see brick)
         if self.gui_event(line, block):          # "when start is clicked, ...", "every 2 seconds, ..."
             return None
         definition = teach.read_definition(line)
@@ -837,6 +839,10 @@ class Compiler(Actions, Window, BitWords):
         return words[-1].word in ("plus", "minus", "times", "by", "+", "-", "*", "/", "to", "from")
 
     def run_loop(self, loop, body):
+        name = {"times": "repeat", "forever": "forever", "while": "repeat while", "until": "repeat until"}[loop[0]]
+        return self.brick(name, lambda: self.build_loop(loop, body), holds=True)
+
+    def build_loop(self, loop, body):
         a = self.a
         top, end = a.new_label("loop"), a.new_label("loop_end")
         if loop[0] == "times":
@@ -866,22 +872,13 @@ class Compiler(Actions, Window, BitWords):
 
     def repeat(self, count, body):
         a = self.a
-        counter = a.reserve(8, "counter")
-        top, end = a.new_label("repeat"), a.new_label("repeat_end")
-        self.emitter.whole(self.emitter.emit(count))
-        a.address(RCX, counter)
-        a.store(RCX, 0, RAX)
-        a.label(top)
-        a.address(RCX, counter)
-        a.load(RAX, RCX)
-        a.op_n("sub", RAX, 1)
-        a.jump_if(LESS, end)
-        a.store(RCX, 0, RAX)
-        self.loop_ends.append(end)
+        fills = {"counter": a.reserve(8, "counter"), "top": a.new_label("repeat"), "end": a.new_label("repeat_end")}
+        self.emitter.whole(self.emitter.emit(count))         # how many times, in rax
+        brickbook.lay(a, "repeat start", fills)              # frozen bricks (brickbook.txt)
+        self.loop_ends.append(fills["end"])
         body()
         self.loop_ends.pop()
-        a.jump(top)
-        a.label(end)
+        brickbook.lay(a, "repeat end", fills)
 
     def leave_loop(self):
         if not self.loop_ends:
@@ -889,6 +886,9 @@ class Compiler(Actions, Window, BitWords):
         self.a.jump(self.loop_ends[-1])
 
     def for_each(self, name, source, body):
+        return self.brick("for each", lambda: self.build_for_each(name, source, body), holds=True)
+
+    def build_for_each(self, name, source, body):
         if source[0] == "range":
             return self.count_through(name, source[1], source[2], body)
         a = self.a
@@ -995,6 +995,9 @@ class Compiler(Actions, Window, BitWords):
         a.label(end)
 
     def choose(self, condition, body, otherwise=None):
+        return self.brick("if", lambda: self.build_choice(condition, body, otherwise), holds=True)
+
+    def build_choice(self, condition, body, otherwise=None):
         a = self.a
         if self.emitter.emit(condition) != "yes/no":
             raise Problem("I need a check here, like: if score is more than 10")
@@ -1075,23 +1078,26 @@ class Compiler(Actions, Window, BitWords):
             extra = "" if str(problem).startswith("What should the") else self.more_help(words, verb)
             raise Problem(str(problem) + (extra if extra.strip() not in str(problem) else ""))
 
-    def brick(self, name, build):
+    def brick(self, name, build, holds=False):
         """Build one brick (the action a direction became: write, wait, set, a window phrase, your word ...) and
         note it for the line, for the brain's check of which bricks a line should be (trainer/picker.py). A brick
-        built inside another (a write inside a make) is part of that one."""
+        built inside another (a write inside a make) is part of that one.
+        holds: it holds other bricks (a loop, an 'if', an event): those are moves of their own, inside it. It
+        isn't noted for the brain's check, which knows a line's actions, not its loops."""
         if getattr(self, "in_brick", False):
             return build()
-        uses = self.world.check(name, self.direction)    # does it fit? (brickbook.txt says what it needs: world.py)
+        words = getattr(self, "reading", "") if holds else self.direction
+        uses = self.world.check(name, words)   # does it fit? (brickbook.txt says what it needs: world.py)
         typed = getattr(self, "typed", [])
         said = typed[self.line_number - 1].strip() if 0 < self.line_number <= len(typed) else ""
-        self.world.move(self.line_number, name, self.direction, uses, said)
-        self.bricks_on.setdefault(self.line_number, []).append(name)
-        self.in_brick = True
+        self.world.move(self.line_number, name, words, uses, said)
+        if not holds:
+            self.bricks_on.setdefault(self.line_number, []).append(name)
+        self.in_brick = not holds
         try:
             result = build()
         except Problem:
-            self.world.building = False
-            self.world.moves.pop()             # a brick that couldn't be built isn't a move
+            self.world.undo()                  # a brick that couldn't be built isn't a move
             raise
         finally:
             self.in_brick = False

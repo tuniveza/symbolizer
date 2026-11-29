@@ -136,7 +136,7 @@ When brick guessed, it tells you how it read the line.
 
 **Bricks.** Every action is a brick: a piece of program with holes.
 [`brickbook.txt`](brickbook.txt) lists them all. Each says what it **needs**, **creates** and **changes**.
-Simple bricks are frozen bytes, like `48 B8 <text:address> E8 ->write_text`.
+Simple bricks are frozen bytes, like `48 B8 <text:text> E8 ->write_text`.
 
 **The universe.** While it builds, brick keeps a map of every thing the program has
 (`console 1`, `window 1`, `button 1 called start`). A brick only fits if what it needs is on the map.

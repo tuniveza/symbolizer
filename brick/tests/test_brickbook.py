@@ -16,6 +16,7 @@ from terminal import folder, run
 import brickbook  # noqa: E402 (terminal finds brick)
 from actions import Actions  # noqa: E402
 from asm import Asm  # noqa: E402
+from bitwords import EVENT_BRICKS  # noqa: E402
 from compiler import Compiler  # noqa: E402
 from expressions import Problem  # noqa: E402
 from world import World  # noqa: E402
@@ -28,6 +29,7 @@ def brick_names():
     """Every brick name the compiler can give a direction (see Compiler.brick)."""
     names = {getattr(Actions, n).__name__[3:] for n in dir(Actions) if n.startswith("do_")}
     names |= {"wait", "set", "write", "disappear", "your word"}
+    names |= {"repeat", "forever", "repeat while", "repeat until", "for each", "if"} | set(EVENT_BRICKS.values())
     with open(os.path.join(os.path.dirname(HERE), "bitwords.py"), encoding="utf-8") as f:
         tree = ast.parse(f.read())
     for node in ast.walk(tree):                         # the window phrases: readers that hand back a plan
@@ -60,7 +62,8 @@ def test_every_brick_is_in_the_book():
 def test_every_frozen_brick_lays():
     for brick in brickbook.bricks():
         if brick.frozen():
-            holes = dict.fromkeys(re.findall(r"<(\w+):", brick.bytes), "x")
+            holes = dict.fromkeys(re.findall(r"<(\w+):|@(\w+)", brick.bytes), "x")
+            holes = {name: "x" for pair in holes for name in pair if name}
             brickbook.lay(Asm(), brick.name, holes)
 
 
@@ -75,7 +78,7 @@ def test_every_brick_works():
         except Problem as problem:
             problems.append(f"{brick.name}: didn't build: {problem}")
             continue
-        used = {name for names in compiler.bricks_on.values() for name in names}
+        used = {move["brick"] for move in compiler.world.moves}
         if brick.name not in used:
             problems.append(f"{brick.name}: its program used {sorted(used)}, not {brick.name}")
             continue
@@ -129,6 +132,14 @@ def test_the_map_and_the_moves():
     with open(log, encoding="utf-8") as f:
         logged = [json.loads(line) for line in f]
     assert [m["brick"] for m in logged] == [m for _, m in moves] and logged[0]["words"] == "set score to 5"
+
+
+def test_moves_inside_loops_and_ifs():
+    compiler, _ = build_lines("write hello twice\nset x to 1\nif x is 1:\n  write yes\n  write again", folder())
+    moves = [(m["number"], m["brick"], m["inside"]) for m in compiler.world.moves]
+    assert moves == [(1, "repeat", None), (2, "write", 1), (3, "set", None), (4, "if", None), (5, "write", 4),
+                     (6, "write", 4)], moves
+    assert compiler.world.moves[0]["said"] == "write hello twice"
 
 
 if __name__ == "__main__":

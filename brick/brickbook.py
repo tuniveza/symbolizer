@@ -5,6 +5,7 @@ A brick is a frozen piece of a program with holes. Its entry in the book says:
   creates   the things it adds to the world
   changes   what it alters
   holes     what fills it
+  holds     a loop, 'if' or event: the bricks it holds, each a move of its own inside it
   bytes     its frozen bytes: hex with holes (see Asm.template), or other bricks laid one after another
             ('show text, text = "\\a"; exit'), or "made by ..." while code still builds it
   try       a one-line program that uses it (tests/test_brickbook.py builds it, and runs it when it prints)
@@ -32,6 +33,7 @@ class Brick:
         self.example = fields.get("try", "")
         self.prints = fields.get("prints")
         self.piece = "piece" in fields
+        self.holds = fields.get("holds", "")              # a loop, 'if' or event: the bricks it holds
 
     def frozen(self):
         return bool(self.bytes) and not self.bytes.startswith("made by")
@@ -83,8 +85,8 @@ def is_a(kind, wanted):
 
 
 def lay(a, name, fills=None):
-    """Write a frozen brick's bytes into the program (a: the Asm). fills: values for its holes. A text that
-    fills an address hole is stored with the program's texts and its address goes in the hole."""
+    """Write a frozen brick's bytes into the program (a: the Asm). fills: values for its holes and labels.
+    A text hole's text is stored with the program's texts and its address goes in the hole."""
     brick = get(name)
     if brick is None or not brick.frozen():
         raise KeyError(f"'{name}' has no frozen bytes in brickbook.txt")
@@ -95,8 +97,8 @@ def lay(a, name, fills=None):
             given = {key: ast.literal_eval(value) for key, value in FILL.findall(rest)}
             lay(a, head.strip(), given or fills)
             continue
-        values = {}
-        for hole in re.findall(r"<(\w+):(\w+)>", part):
-            value = (fills or {})[hole[0]]
-            values[hole[0]] = a.text(value) if hole[1] == "address" and isinstance(value, str) else value
+        values = dict(fills or {})
+        for hole, kind in re.findall(r"<(\w+):(\w+)>", part):
+            if kind == "text":
+                values[hole] = a.text(values[hole])
         a.template(part, values)

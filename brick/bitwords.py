@@ -37,6 +37,9 @@ PX, PERCENT, FAR, CENTRED, AFTER, BEFORE, ALIGNED, FIT, PER_MILLE = range(9)
 WINDOW, BUTTON, CANVAS, MENU, TABS, TEXTKIND, GLVIEW, BOX, INPUT = range(1, 10)
 KIND_NAMES = {WINDOW: "window", BUTTON: "button", CANVAS: "canvas", MENU: "menu", TABS: "tabs", TEXTKIND: "text",
               GLVIEW: "3D view", BOX: "box", INPUT: "input box"}
+EVENT_BRICKS = {"click": "when clicked", "change": "when changed", "item": "when chosen",
+                "key": "when a key is pressed", "mouse": "when the mouse moves", "every": "every",
+                "bw_on_close": "when the window closes", "bw_on_resize": "when the window is resized"}
 KINDS = sorted([(p.split(), k) for k, ps in {
     INPUT: ["input box", "text box", "input field", "text field", "textbox", "input", "entry box", "entry field",
             "edit box", "typing box"],
@@ -2477,15 +2480,18 @@ class BitWords:
         if not rest_text and not block:
             raise Problem("What should happen then? Put it after a comma, like: when start is clicked, write hi"
                           ". Or put it on the lines below, each one indented with spaces.")
-        self.gui_use()
-
         def body():
             if rest_text:
                 self.compile_line(rest_text, block)
             else:
                 block()
-        label = self.gui_routine(body, event)
-        self.gui_store_handler(event, label)
+
+        def build():
+            self.gui_use()
+            label = self.gui_routine(body, event)
+            self.gui_store_handler(event, label)
+        self.reading = line
+        self.brick(EVENT_BRICKS.get(event[0]) or EVENT_BRICKS[event[1]], build, holds=True)
         return True
 
     def gui_every(self, words, w):
