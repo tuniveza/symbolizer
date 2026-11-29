@@ -2,8 +2,12 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -51,6 +55,9 @@ type brBuilder struct {
 	book     []any
 	families map[string]any
 	asked    bool
+	preview  *exec.Cmd // the program's window, live beside the builder (round 4)
+	shownV   int       // the text version the preview was built from
+	ruled    bool      // Hyprland was told how to place it
 }
 
 type brBlock struct {
@@ -155,12 +162,16 @@ func (m *Model) brFits(row int) []brTrayItem {
 		}
 		return false
 	}
-	var pools []string
-	for _, t := range things {
-		o := obj(t)
-		if str(o, "kind") == "pool" && int(num(o, "line")) <= row {
-			pools = append(pools, str(o, "called"))
+	called := func(wanted string) []string { // the names of the things of a kind made before row
+		var out []string
+		for _, t := range things {
+			o := obj(t)
+			if l := int(num(o, "line")); l <= row && str(o, "called") != "" && isA(str(o, "kind"), wanted) &&
+				!strings.HasPrefix(str(o, "called"), "zzbrickframe") {
+				out = append(out, str(o, "called"))
+			}
 		}
+		return out
 	}
 	var out []brTrayItem
 	for _, e := range s.bd.book {
@@ -174,13 +185,21 @@ func (m *Model) brFits(row int) []brTrayItem {
 			continue
 		}
 		name, say := str(o, "name"), str(o, "say")
-		if strings.Contains(say, "{kind}") { // "make a {kind}": one for each kind there is
-			for _, p := range pools {
-				out = append(out, brTrayItem{label: strings.Replace(brPlain(say), "kind", p, 1), say: say, brick: name, preset: map[string]string{"kind": p}})
+		expanded := false
+		for hole, kind := range brNamedHoles { // "make a {kind}", "when {button} is clicked": one for each there is
+			if !strings.Contains(say, "{"+hole+"}") {
+				continue
 			}
-			continue
+			for _, c := range called(kind) {
+				preset := map[string]string{hole: c}
+				out = append(out, brTrayItem{label: brLabel(brPreset(say, preset)), say: say, brick: name, preset: preset})
+			}
+			expanded = true
+			break
 		}
-		out = append(out, brTrayItem{label: name, say: say, brick: name})
+		if !expanded {
+			out = append(out, brTrayItem{label: brLabel(say), say: say, brick: name})
+		}
 	}
 	var yours []brTrayItem // your own blocks first: they're the ones you made for this
 	for _, y := range list(s.watch, "yours") {
@@ -204,7 +223,23 @@ func (m *Model) brFits(row int) []brTrayItem {
 	return out
 }
 
-// brPlain: "write {what to write}[ in {colour}]" -> "write …"
+// brNamedHoles: holes the tray fills itself, one entry for each thing of that kind on the map.
+var brNamedHoles = map[string]string{"kind": "pool", "button": "button", "canvas": "canvas", "input box": "input box",
+	"menu": "menu", "element": "gui element"}
+
+// brLabel: "write {what to write}[ in {colour}]" -> "write …" (the tray's name for it)
+func brLabel(say string) string {
+	say = brOptional.ReplaceAllString(say, "")
+	say = brHole.ReplaceAllStringFunc(say, func(h string) string {
+		if i := strings.Index(h, ", like "); i > 0 { // its example: "{element kind, like button}" -> "button…"
+			return strings.TrimSuffix(h[i+len(", like "):], "}") + "…"
+		}
+		return "…"
+	})
+	return strings.Join(strings.Fields(say), " ")
+}
+
+// brPlain: "write {what to write}[ in {colour}]" -> "write what to write"
 func brPlain(say string) string {
 	say = brOptional.ReplaceAllString(say, "")
 	say = brHole.ReplaceAllStringFunc(say, func(h string) string {
@@ -230,6 +265,7 @@ func (m *Model) builderKey(k, text string) (tea.Cmd, bool) {
 	s := m.br()
 	if k == "alt+b" {
 		s.bd.on, s.bd.tray, s.bd.form = false, false, nil
+		m.brPreviewStop()
 		m.say("The text again. Alt+B: the blocks.")
 		return nil, true
 	}
@@ -795,15 +831,76 @@ func (m *Model) builderToggle() tea.Cmd {
 	s.bd.end = -1
 	s.bd.row = m.buf.Cursor.Row
 	m.say("The blocks. Enter adds one, Alt+B the text again.")
+	live := m.brPreviewWanted(s.watch) // the latest check may already have the window to show
 	if !s.bd.asked {
 		s.bd.asked = true
-		return tea.Batch(m.brickAsk("book", nil), m.brickColour())
+		return tea.Batch(m.brickAsk("book", nil), m.brickColour(), live)
 	}
-	return m.brickColour()
+	return tea.Batch(m.brickColour(), live)
 }
 
 func (m *Model) builderBook(d map[string]any) {
 	s := m.br()
 	s.bd.book = list(d, "bricks")
 	s.bd.families = obj(d["families"])
+}
+
+// ---- the live window: a program with a window runs beside the builder ----
+//
+// Every check that builds (while the builder is open) and makes a window asks
+// brick for the preview build: the same program with a text border round its
+// window (+--[ title ]--, | down the sides). It replaces the window shown
+// before, so the window follows every block you drop. It floats beside sy
+// without taking the keys (a Hyprland rule for the app id brick-preview), and
+// closes when the builder does (or sy quits).
+
+const brPreviewRule = `hl.window_rule({ name = "brick-preview", match = { class = "^brick-preview$" }, float = true, no_initial_focus = true, pin = true, move = "monitor_w-window_w-40 monitor_h-window_h-70" })`
+
+// brPreviewWanted: after a check, should the live window be built again (or closed)?
+func (m *Model) brPreviewWanted(d map[string]any) tea.Cmd {
+	s := m.br()
+	if !s.bd.on || s.checkedV != m.buf.Version() {
+		return nil
+	}
+	if !yes(d, "window") {
+		m.brPreviewStop()
+		return nil
+	}
+	if !yes(d, "ok") || s.bd.shownV == s.checkedV {
+		return nil // it doesn't build: the window shows the last one that did
+	}
+	s.bd.shownV = s.checkedV
+	return m.brickAsk("preview", map[string]any{"text": m.buf.Text(), "path": m.buf.Path})
+}
+
+func (m *Model) brPreviewRun(program string) {
+	s := m.br()
+	if !s.bd.on || program == "" {
+		return
+	}
+	m.brPreviewStop()
+	if !s.bd.ruled && os.Getenv("HYPRLAND_INSTANCE_SIGNATURE") != "" {
+		s.bd.ruled = true
+		_ = exec.Command("hyprctl", "eval", brPreviewRule).Run()
+	}
+	cmd := exec.Command(program)
+	if m.buf.Path != "" {
+		cmd.Dir = filepath.Dir(m.buf.Path)
+	}
+	cmd.Env = append(os.Environ(), "BRICK_APP_ID=brick-preview")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM} // gone when sy goes
+	if err := cmd.Start(); err != nil {
+		m.sayErr("The live window couldn't start: " + err.Error())
+		return
+	}
+	s.bd.preview = cmd
+	go cmd.Wait() // never left a zombie
+}
+
+func (m *Model) brPreviewStop() {
+	s := m.br()
+	if s.bd.preview != nil && s.bd.preview.Process != nil {
+		_ = syscall.Kill(-s.bd.preview.Process.Pid, syscall.SIGTERM) // its whole group
+	}
+	s.bd.preview, s.bd.shownV = nil, 0
 }

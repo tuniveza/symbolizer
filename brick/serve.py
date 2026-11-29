@@ -186,7 +186,50 @@ def builder_view(compiler):
         say = " ".join(part if kind == "word" else "{" + part + "}" for kind, part in d.pattern)
         if say not in yours:
             yours.append(say)
-    return {"bricks": bricks, "things": things, "yours": yours}
+    return {"bricks": bricks, "things": things, "yours": yours, "window": bool(getattr(compiler, "uses_gui", False))}
+
+
+FRAME_WORDS = "zzbrickframe"           # the preview's border: four texts the program itself draws
+
+
+def do_preview(asked):
+    """sy's builder, live: the program built with a text border round its window (+--[ title ]--, | down the
+    sides), ready to run beside the builder. {"window": False} when the program has no window."""
+    import re
+    from compiler import Compiler
+    from expressions import Problem
+    text = asked.get("text", "")
+    lines = text.split("\n")
+    compiler = Compiler(os.path.join(folder_of(asked), "mywords.txt"), ask_user=lambda question: "no")
+    try:
+        compiler.compile(text)
+    except Problem as problem:
+        return {"window": False, "problems": str(problem).split("\n")}
+    first = next((m["line"] for m in compiler.world.moves if "window" in m["uses"] or "window" in m["made"] or
+                  any(t.startswith("window") for t in m["made"])), None)
+    if not getattr(compiler, "uses_gui", False) or first is None:
+        return {"window": False}
+    found = re.search(r"window called ([^,]+?)(?:,|\s+\d|\s+in\s|$)", lines[first - 1], re.IGNORECASE)
+    title = found[1].strip().strip('"') if found else "window 1"
+    top = first - 1                                      # after the whole top-level block that opened it
+    while top > 0 and lines[top][:1] in (" ", "\t"):
+        top -= 1
+    after = top + 1
+    while after < len(lines) and (lines[after][:1] in (" ", "\t") or not lines[after].strip()):
+        after += 1
+    dashes, bars = "-" * 400, " ".join(["|"] * 120)
+    look = "in orange, at depth 900"
+    frame = [f'make a text called {FRAME_WORDS}1 saying "+--[ {title} ]{dashes}" at 0 0, 4000 px wide, {look}',
+             f'make a text called {FRAME_WORDS}2 saying "+{dashes}" 0 from the left and 0 from the bottom, 4000 px wide, {look}',
+             f'make a text called {FRAME_WORDS}3 saying "{bars}" at 0 20, 10 px wide, {look}',
+             f'make a text called {FRAME_WORDS}4 saying "{bars}" 0 from the right and 20 from the top, 10 px wide, {look}']
+    framed = "\n".join(lines[:after] + frame + lines[after:])
+    built = Compiler(os.path.join(folder_of(asked), "mywords.txt"), ask_user=lambda question: "no")
+    try:
+        program = built.compile(framed)
+    except Problem as problem:
+        return {"window": True, "program": None, "problems": str(problem).split("\n")}
+    return {"window": True, "program": ready(program, "preview"), "title": title}
 
 
 def do_book(asked):

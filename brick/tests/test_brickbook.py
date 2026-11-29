@@ -149,12 +149,18 @@ SAMPLES = {   # a value for each hole of the builder's words, by the hole's firs
     "kind": "star", "its": "x and y", "numbers": "x 5", "file": "note.txt", "word": "apple", "other": "fruit",
     "some": "red apples are sweet", "on": "pets",
 }
+EXACT = {"what to add": "1", "element kind, like button": "button", "how it changes, like red": "red",
+         "how often, like 100 milliseconds": "100 milliseconds", "item": "New", "menu": "file", "size, like 400 by 300": "400 by 300"}
+SAMPLES.update({"input": "start", "element": "start", "button": "start", "words": "Go", "canvas": "board", "shape": "circle",
+                "x": "30 40", "size": "30 by 30"})
+WINDOW = "open a window\nmake a button called start\nmake a canvas called board 300 by 200\nmake a menu called file with New and Quit"
 BEFORE = {   # lines the brick needs first (a list, a name, a kind, a file)
     "remove": "make a list called pets\nadd cat to pets", "add": "set score to 0", "take": "set score to 5",
     "increase": "set score to 0", "for each": "make a list called pets\nadd cat to pets",
     "spawn": "a star has x and y", "remove one": "a star has x and y\nmake a star\nfor each star:",
     "load": "save hi to note.txt", "delete": "save hi to note.txt", "set": "", "repeat while": "set score to 0",
     "repeat until": "set score to 0", "if": "set score to 0", "leave": "repeat 2 times:",
+    "when changed": "open a window\nmake an input box called start",
 }
 
 
@@ -165,13 +171,14 @@ def test_every_say_builds_its_brick():
         if not brick.say:
             continue
         line = re.sub(r"\[([^\]]*)\]", r"\1", brick.say)
-        line = re.sub(r"\{([^}]*)\}", lambda h: "1" if h[1] == "what to add" else SAMPLES[re.split(r"[ ,]", h[1])[0]],
-                      line)
+        line = re.sub(r"\{([^}]*)\}", lambda h: EXACT.get(h[1]) or SAMPLES[re.split(r"[ ,]", h[1])[0]], line)
         inside = brick.name in ("remove one", "leave")
         body = ("  " if inside else "") + line
         if line.endswith(":"):
             body += "\n  write inside"
-        text = (BEFORE.get(brick.name, "") + "\n" + body).strip("\n")
+        before = BEFORE.get(brick.name, WINDOW if brick.needs and brick.needs[0] in ("window", "gui element", "canvas")
+                            and brick.name != "window window open plan" else "")
+        text = (before + "\n" + body).strip("\n")
         try:
             compiler, _ = build_lines(text, folder())
         except Problem as problem:

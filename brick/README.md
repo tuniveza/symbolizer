@@ -124,6 +124,7 @@ The **Bricks** panel shows every brick in use, live as you type, and what the br
 The **builder** (**Alt + B**) shows the program as blocks. Lines indented under a loop sit inside it.
 **Enter** opens the tray: only the bricks that fit there, your own blocks first. Fill in the holes and it writes the line.
 **Shift + ↑↓** and **G** bundle blocks into a block of your own. It saves as the same English text.
+A program with a window runs live beside the builder, with a text border (`+--[ title ]--`). It follows every block.
 
 <br>
 

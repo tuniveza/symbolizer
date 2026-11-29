@@ -146,6 +146,33 @@ func TestBuilderTrayYoursFirstAndWholeWords(t *testing.T) {
 	}
 }
 
+func TestBuilderOneEntryPerButton(t *testing.T) {
+	m := newBuilderTest(t, "open a window\nmake a button called start\nmake a button called stop\n")
+	s := m.br()
+	s.bd.book = append(s.bd.book, map[string]any{"name": "when clicked", "say": "when {button} is clicked:", "holds": true, "needs": []any{"gui element"}})
+	s.bd.families["button"] = "gui element"
+	s.watch["things"] = []any{
+		map[string]any{"kind": "window", "line": 1.0},
+		map[string]any{"kind": "button", "called": "start", "line": 2.0},
+		map[string]any{"kind": "button", "called": "stop", "line": 3.0},
+	}
+	var labels []string
+	for _, it := range m.brFits(3) {
+		labels = append(labels, it.label)
+	}
+	all := strings.Join(labels, " | ")
+	if !strings.Contains(all, "when start is clicked:") || !strings.Contains(all, "when stop is clicked:") || !strings.Contains(all, "write …") {
+		t.Fatalf("tray: %s", all)
+	}
+	press(m, "end")
+	press(m, "enter")
+	typeStr(m, "stop is")
+	press(m, "enter") // no holes left: written at once, with a line inside to come
+	if got := m.buf.Text(); got != "open a window\nmake a button called start\nmake a button called stop\nwhen stop is clicked:\n" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
 func TestBuilderEditsAndRemoves(t *testing.T) {
 	m := newBuilderTest(t, "write a\nrepeat 2 times:\n  write b\nwrite c\n")
 	press(m, "e")

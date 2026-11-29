@@ -483,6 +483,7 @@ window window open plan
   creates  window
   holes    title, size, colour, where
   bytes    made by window_open_plan in bitwords.py
+  say      open a window called {title}[, {size, like 400 by 300}]
   try      open a window called Hello 400 by 300
 
 window window phrase
@@ -497,6 +498,7 @@ window make
   creates  gui element
   holes    kind, name, text, place, size, looks
   bytes    made by read_make in bitwords.py
+  say      make a {element kind, like button} called {name}[ saying {words}][ at {x y, like 30 40}]
   try      open a window / make a button called start
 
 window change
@@ -504,6 +506,7 @@ window change
   changes  gui element
   holes    which element, what to change
   bytes    made by read_change in bitwords.py
+  say      make {element} {how it changes, like red}
   try      open a window / make a button called start / make start red
 
 window set field
@@ -511,6 +514,7 @@ window set field
   changes  gui element
   holes    which element, which setting, the value
   bytes    made by read_set_field in bitwords.py
+  say      set the text of {element} to {words}
   try      open a window / make a button called start / set the text of start to Go
 
 window draw plan
@@ -518,6 +522,7 @@ window draw plan
   changes  canvas
   holes    shape, colour, place, size
   bytes    made by draw_plan in bitwords.py
+  say      draw a {colour} {shape, like circle} on {canvas} at {x y, like 50 50}[, {size, like 30 by 30}]
   try      open a window / make a canvas called board 400 by 300 / draw a red circle on board at 50 50, 30 by 30
 
 window write in window
@@ -525,6 +530,7 @@ window write in window
   creates  gui element
   holes    the text, where
   bytes    made by write_in_window in bitwords.py
+  say      write {words} in the window
   try      open a window / write hello in the window
 
 window write on canvas
@@ -532,12 +538,14 @@ window write on canvas
   changes  canvas
   holes    the text, where
   bytes    made by write_on_canvas in bitwords.py
+  say      write {words} on {canvas} at {x y, like 10 10}
   try      open a window / make a canvas called board 400 by 300 / write hi on board at 10 10
 
 window event wait
   needs    window
   holes    what to wait for
   bytes    made by read_event_wait in bitwords.py
+  say      wait until {button} is clicked
   try      open a window / make a button called start / wait until start is clicked
 
 window gl
@@ -553,30 +561,35 @@ when clicked
   needs    gui element
   holds    what happens then
   bytes    made by gui_event in bitwords.py
+  say      when {button} is clicked:
   try      open a window / make a button called start / when start is clicked, write hi
 
 when changed
   needs    gui element
   holds    what happens then
   bytes    made by gui_event in bitwords.py
+  say      when {input box} is changed:
   try      open a window / make an input box called name / when name is changed, write hi
 
 when chosen
   needs    gui element
   holds    what happens then
   bytes    made by gui_event in bitwords.py
+  say      when {item} is chosen from {menu}:
   try      open a window / make a menu called file with New and Quit / when New is chosen from file, write hi
 
 when a key is pressed
   needs    window
   holds    what happens then
   bytes    made by gui_event in bitwords.py
+  say      when a key is pressed:
   try      open a window / when a key is pressed, write hi
 
 when the mouse moves
   needs    window
   holds    what happens then
   bytes    made by gui_event in bitwords.py
+  say      when the mouse moves:
   try      open a window / when the mouse moves, write hi
 
 every
@@ -584,16 +597,19 @@ every
   holds    what happens then
   holes    how often
   bytes    made by gui_event in bitwords.py
+  say      every {how often, like 100 milliseconds}:
   try      open a window / every 2 seconds, write hi
 
 when the window closes
   needs    window
   holds    what happens then
   bytes    made by gui_event in bitwords.py
+  say      when the window is closed:
   try      open a window / when the window is closed, write bye
 
 when the window is resized
   needs    window
   holds    what happens then
   bytes    made by gui_event in bitwords.py
+  say      when the window is resized:
   try      open a window / when the window is resized, write hi

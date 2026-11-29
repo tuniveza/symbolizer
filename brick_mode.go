@@ -92,6 +92,7 @@ func (m *Model) enterBrick() tea.Cmd {
 }
 
 func (m *Model) leaveBrick() {
+	m.brPreviewStop()
 	m.hl.brick = false
 	m.hl.done = -1
 }
@@ -202,6 +203,7 @@ func (m *Model) brickAnswer(a brickMsg) tea.Cmd {
 		if s.checkedV != m.buf.Version() && m.inBrick() {
 			return tea.Batch(next, m.brickColour()) // you typed while it was checking: check again
 		}
+		next = tea.Batch(next, m.brPreviewWanted(d)) // the live window follows (brick_builder.go)
 		if s.runAfter && s.brainV == m.buf.Version() { // Alt+R was waiting for this check
 			s.runAfter = false
 			return tea.Batch(next, m.brickRunChecked())
@@ -209,6 +211,8 @@ func (m *Model) brickAnswer(a brickMsg) tea.Cmd {
 		return tea.Batch(next, m.brickBrain())
 	case "book":
 		m.builderBook(d)
+	case "preview":
+		m.brPreviewRun(str(d, "program"))
 	case "narrator":
 		s.voices = yes(d, "on")
 	case "daemon":
