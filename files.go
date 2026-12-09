@@ -30,7 +30,7 @@ func (m *Model) save() tea.Cmd {
 		return m.confirm("Another program changed this file. Save yours over it?  y = yes   n = no", "yn",
 			func(m *Model, k rune) tea.Cmd {
 				if k != 'y' {
-					m.say("Not saved. Alt+L can load their version.")
+					m.say("Not saved. Alt+Shift+S can load their version.")
 					return nil
 				}
 				m.savePaused = false
@@ -45,21 +45,28 @@ func (m *Model) save() tea.Cmd {
 }
 
 // askName asks what to call a session. The ending (.cpp, .c, .py ...) comes
-// from what the text looks like, and is added if the name has none.
+// from what the text looks like, and is added if the name has none. Code goes
+// in its language's folder in ~/an/co, anything else in ~/an (langdir.go).
 func (m *Model) askName() tea.Cmd {
 	lang, ext := guessLanguage(m.sample(32 << 10))
 	m.nameExt = ext
-	label := fmt.Sprintf("Name it (%s, %s is added): ", lang, ext)
+	where := ""
+	if d := homeFor("x" + ext); d != "" {
+		where = " → " + shortPath(d)
+	}
+	label := fmt.Sprintf("Name it (%s, %s is added%s): ", lang, ext, where)
 	if lang == "Text" {
-		label = "Name it (.txt is added): "
+		label = fmt.Sprintf("Name it (.txt is added%s): ", where)
 	}
 	cmd := m.ask(pName, label, "")
 	m.nameSuggest, _ = m.buf.suggestName()
-	m.input.Placeholder = m.nameSuggest + "   (Enter takes this name)"
+	m.input.Placeholder = m.nameSuggest + "   (Enter takes this name · ./name = this folder)"
 	return cmd
 }
 
-// nameEntered turns what was typed into a path in the project or start folder.
+// nameEntered turns what was typed into a path. A plain name (or sub/name)
+// goes in the folder for its ending (homeFor); ./name goes in the project or
+// start folder; ~/… and /… are used as typed.
 func (m *Model) nameEntered(value string) tea.Cmd {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -73,8 +80,16 @@ func (m *Model) nameEntered(value string) tea.Cmd {
 		value += m.nameExt
 	}
 	path := value
-	if !filepath.IsAbs(path) && !strings.HasPrefix(path, "~") {
+	switch {
+	case filepath.IsAbs(path) || strings.HasPrefix(path, "~"):
+	case strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../"):
 		path = filepath.Join(m.baseDir(), path)
+	default:
+		dir := homeFor(path)
+		if dir == "" {
+			dir = m.baseDir()
+		}
+		path = filepath.Join(dir, path)
 	}
 	path = expandPath(path)
 	if fileExists(path) {
@@ -89,7 +104,7 @@ func (m *Model) nameEntered(value string) tea.Cmd {
 	return m.saveAs(path)
 }
 
-// baseDir is where new names go: the project folder, else where sy started.
+// baseDir is where ./names go: the project folder, else where sy started.
 func (m *Model) baseDir() string {
 	if m.tree != nil {
 		return m.tree.root
@@ -118,6 +133,9 @@ func (m *Model) saveAs(path string) tea.Cmd {
 	b.Draft = isSession(path)
 	if wasDraft && old != "" && old != path {
 		os.Remove(old)
+		if d := filepath.Dir(old); d != sessionDir() && d != runDir {
+			tidySession(d) // an earlier session's folder, now empty or only leftovers
+		}
 	}
 	m.noteTouched(path) // a saved .txt is a note in a notepad (notes.go)
 	m.savePaused, m.saveErr = false, ""
@@ -421,7 +439,7 @@ func looksText(path string) bool {
 	return utf8.Valid(head)
 }
 
-// reload loads the file on screen again from disk (Alt+L list).
+// reload loads the file on screen again from disk (Alt+Shift+S list).
 func (m *Model) reload() tea.Cmd {
 	path := m.buf.Path
 	if path == "" || !fileExists(path) {
@@ -471,6 +489,7 @@ func (m *Model) quit() tea.Cmd {
 		for _, t := range m.tabs {
 			dropEmptySession(t.buf)
 		}
+		tidySession(runDir) // this run's folder goes if nothing in it is worth keeping (sessiontidy.go)
 		m.quitClean = true
 		return tea.Quit
 	})

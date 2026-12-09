@@ -29,10 +29,11 @@ var modes = []mode{
 	{"\uf07c", "▦", "Manager", "all of ~/an at a glance: every category, project and folder, with what it is, its size and its last change", true},
 	{"\U000f06a9", "⧈", "Brick", "write programs in plain English: brick builds them, colours every word by what it reads, and keeps learning", true},
 	{"\U000f14f7", "▥", "Codex", "books you can play, like HyperCard: pages of text, pictures, drawings, moving symbols and buttons, behind a cover", true},
+	{"\uf1c1", "❏", "Read", "read your PDFs: every one on the computer, on shelves, each page in full colour, drawn with text or as its words", true},
 }
 
 // modeWords are the names sy takes on the command line: sy design, sy slide ...
-var modeWords = map[string]int{"text": 0, "design": 1, "slide": 2, "slides": 2, "diary": 3, "book": 4, "draw": 5, "manager": 6, "brick": 7, "codex": 8}
+var modeWords = map[string]int{"text": 0, "design": 1, "slide": 2, "slides": 2, "diary": 3, "book": 4, "draw": 5, "manager": 6, "brick": 7, "codex": 8, "read": 9}
 
 // Icons come from the Nerd Font symbols kitty (and some other terminals)
 // carry. Elsewhere plain symbols are used so nothing shows as an empty box.
@@ -109,14 +110,8 @@ func (m *Model) modesKey(name, text string) tea.Cmd {
 		m.modeSel = (m.modeSel + len(modes) - 1) % len(modes)
 	case "right", "tab":
 		m.modeSel = (m.modeSel + 1) % len(modes)
-	case "up":
-		if m.modeSel-m.modeCols() >= 0 {
-			m.modeSel -= m.modeCols()
-		}
-	case "down":
-		if m.modeSel+m.modeCols() < len(modes) {
-			m.modeSel += m.modeCols()
-		}
+	case "up", "down":
+		m.modeSel = m.modeStep(m.modeSel, name == "down")
 	case "enter":
 		return m.setMode(m.modeSel)
 	default:
@@ -161,6 +156,9 @@ func (m *Model) setMode(i int) tea.Cmd {
 	if i == codexMode {
 		return tea.Batch(m.enterCodex(), m.tellKittyMode()) // codex.go
 	}
+	if i == readMode {
+		return tea.Batch(m.enterRead(), m.tellKittyMode()) // read.go
+	}
 	if i == drawMode {
 		return tea.Batch(m.enterDraw(), m.tellKittyMode()) // draw.go
 	}
@@ -193,6 +191,36 @@ func (m *Model) modeCols() int {
 		return 2
 	}
 	return 1
+}
+
+// modeColsShown is how many tiles are side by side in the box drawn now:
+// 1 when a small window shows one line per mode.
+func (m *Model) modeColsShown() int {
+	for tight := 0; tight <= 5; tight++ { // the same choice modesBox makes
+		box := m.modesBoxAt(tight)
+		if lipgloss.Height(box) <= m.height-2 && lipgloss.Width(box) <= m.width {
+			if tight >= 2 {
+				return 1
+			}
+			return m.modeCols()
+		}
+	}
+	return 1
+}
+
+// modeStep is Up or Down in the box: the tile above or below, round from
+// the bottom to the top. Down into a short last row stops on its last tile.
+func (m *Model) modeStep(sel int, down bool) int {
+	cols := m.modeColsShown()
+	n := len(modes)
+	rows := (n + cols - 1) / cols
+	row, col := sel/cols, sel%cols
+	if down {
+		row = (row + 1) % rows
+	} else {
+		row = (row + rows - 1) % rows
+	}
+	return min(row*cols+col, n-1)
 }
 
 // modesBox is the Alt+M box: a title, the modes as tiles, and what the
@@ -398,7 +426,7 @@ func (m *Model) topPanel() string {
 	left := block(modeIcon.Render(" "+md.LeftIcon()+" ")+modeText.Render(md.name+" "), bg)
 	right := block(modeText.Render(" "+md.name)+modeIcon.Render(" "+md.Icon()+" "), bg)
 	sp := lipgloss.NewStyle().Background(hex(bg)).Render("   ")
-	title := m.emblem.full(bg) + sp + glowText("S Y M B O L I Z E R", bg) + sp + m.emblem.full(bg)
+	title := m.emblem.around(glowText("S Y M B O L I Z E R", bg), sp, bg) // mirrored round the title (emblem.go)
 	if m.width < lipgloss.Width(left)+lipgloss.Width(right)+lipgloss.Width(title)+4 {
 		title = glowText("Symbolizer", bg)
 	}

@@ -46,6 +46,7 @@ type mgState struct {
 	query     string
 	sort      int     // 0 by folder, 1 biggest first, 2 newest first
 	menu      *mgMenu // the actions list, when it is open (manager_actions.go)
+	pick      string  // a row to choose after the next scan: a new project (newproject.go)
 	lastClick time.Time
 
 	// where the last frame put things, for the mouse
@@ -144,6 +145,10 @@ func (m *Model) mgScanned(d *mgData, failed string) {
 		if r.it.Rel == keepRow {
 			s.sel = i
 		}
+	}
+	if s.pick != "" {
+		s.mgPickNew() // a project AltGr+P just made: say so, not how long the scan took
+		return
 	}
 	if m.inManager() {
 		m.say(fmt.Sprintf("%s  Looked at %s files in %.1f seconds.", modes[managerMode].Icon(), mgCount(d.Files), d.Took))

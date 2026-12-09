@@ -4,43 +4,53 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 )
 
-// The emblem: a small symbol made fresh each time sy starts, mirrored round a
-// centre and lit like an ember: dim at the edges, brightest in the middle.
-// It is built from one family of shapes so the parts match in size and
-// weight: a diamond or four-point star in the middle, with a ring of dots,
-// chevrons or small arrows pointing in, and sometimes thin brackets round
-// that, e.g. ( · ◆ · ), › ✦ ‹. It sits either side of the title, and its
-// halves wrap the SY blocks.
+// The emblem: a small symbol lit like an ember: dim at the edges, brightest
+// at the centre. Each day has its own family of shapes (diamonds, stars, suns
+// and moons, flowers, rings, runes ...), and each run picks a fresh variation
+// within it: a centre, a ring of dots, chevrons or arrows pointing in, and
+// sometimes thin brackets round that, e.g. ⟨ › ◆ ‹ ⟩. Either side of the
+// title it is mirrored round the title (left half + centre, title, centre +
+// right half), and its halves wrap the SY block.
 
-// emblemShapes is one family of shapes: Nerd Font ones in kitty, plain
-// Unicode ones (which most fonts have) elsewhere.
+// emblemShapes is one family of shapes. Pairs are (left, right), both
+// pointing in, toward the centre.
 type emblemShapes struct {
 	centres []rune
-	inner   [][2]rune // left, right: pointing in, toward the centre
+	inner   [][2]rune
 	outer   [][2]rune
 }
 
-var nerdEmblem = emblemShapes{
-	centres: []rune{0xF0A10, 0xF14DC, 0xF0AE2, 0xF0AE3, 0xF08CF, 0xF101D}, // ◆ ◇ ✦ ✧, a tall ◆ and ◇
-	inner: [][2]rune{
-		{0xF09DF, 0xF09DF}, // · ·
-		{0xF0142, 0xF0141}, // › ‹
-		{0xF035F, 0xF035E}, // ▸ ◂
-	},
-	outer: [][2]rune{
-		{0xE0B7, 0xE0B5},   // ( )  thin half circles
-		{0xF09DF, 0xF09DF}, // · ·
-	},
+// Plain Unicode shapes that sit centred in a terminal cell (checked in kitty,
+// 8 Dec 2026). Nerd Font ones leaned left in their cell, so the title looked lopsided.
+var (
+	dots     = [][2]rune{{'·', '·'}, {'•', '•'}, {'∙', '∙'}}
+	chevrons = [][2]rune{{'›', '‹'}, {'❯', '❮'}, {'»', '«'}}
+	arrows   = [][2]rune{{'▸', '◂'}, {'⊳', '⊲'}, {'⋗', '⋖'}}
+	brackets = [][2]rune{{'⟨', '⟩'}, {'⦑', '⦒'}, {'⧼', '⧽'}, {'(', ')'}, {'⸢', '⸣'}}
+)
+
+func mix2(lists ...[][2]rune) [][2]rune {
+	var out [][2]rune
+	for _, l := range lists {
+		out = append(out, l...)
+	}
+	return out
 }
 
-var plainEmblem = emblemShapes{
-	centres: []rune("◆◇"),
-	inner:   [][2]rune{{'·', '·'}, {'❯', '❮'}, {'▶', '◀'}},
-	outer:   [][2]rune{{'⟨', '⟩'}, {'·', '·'}},
+var emblemFamilies = []emblemShapes{
+	{centres: []rune("◆◇◈❖⬥"), inner: mix2(dots, chevrons, arrows), outer: mix2(brackets, dots)},                       // diamonds
+	{centres: []rune("✦✧✶✷✸✹✻✼❋✵"), inner: mix2(dots, [][2]rune{{'⋆', '⋆'}}, chevrons), outer: mix2(brackets, dots)},   // stars
+	{centres: []rune("★☆✪✫✬✭✮"), inner: mix2(dots, arrows), outer: mix2(brackets, [][2]rune{{'⋆', '⋆'}})},              // bright stars
+	{centres: []rune("☀☼✺☉"), inner: mix2(dots, [][2]rune{{'☾', '☽'}}), outer: mix2(brackets, dots)},                   // suns and moons
+	{centres: []rune("❀✿❁✾❃"), inner: mix2(dots, [][2]rune{{'◦', '◦'}}), outer: mix2(brackets, [][2]rune{{'⁖', '⁖'}})}, // flowers
+	{centres: []rune("◉◎●○"), inner: mix2(dots, [][2]rune{{'◦', '◦'}}, arrows), outer: mix2(brackets, dots)},           // rings
+	{centres: []rune("ᛟᛝ᛭ᚼ"), inner: mix2(dots, chevrons), outer: mix2(brackets, [][2]rune{{'⁘', '⁘'}})},               // runes
+	{centres: []rune("⟡❖◈✧"), inner: mix2(arrows, chevrons), outer: mix2(brackets, [][2]rune{{'∴', '∴'}, {'⁙', '⁙'}})}, // ember sparks
 }
 
 type emblem struct {
@@ -48,14 +58,19 @@ type emblem struct {
 	centre      rune
 }
 
+// todaysFamily is the family of shapes for today: the same all day, a new one each day.
+func todaysFamily(now time.Time) emblemShapes {
+	y, m, d := now.Date()
+	day := uint64(y*10000 + int(m)*100 + d)
+	r := rand.New(rand.NewPCG(day, day*0x9E3779B97F4A7C15))
+	return emblemFamilies[r.IntN(len(emblemFamilies))]
+}
+
 func newEmblem() emblem {
-	r := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
-	sh := plainEmblem
-	if nerdIcons {
-		sh = nerdEmblem
-	}
+	r := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())) // each run: a fresh variation of today's family
+	sh := todaysFamily(time.Now())
 	e := emblem{centre: sh.centres[r.IntN(len(sh.centres))]}
-	if r.IntN(4) == 0 { // now and then the centre alone
+	if r.IntN(5) == 0 { // now and then the centre alone
 		return e
 	}
 	in := sh.inner[r.IntN(len(sh.inner))]
@@ -109,6 +124,15 @@ func (e emblem) halves(bg string) (string, string) {
 func (e emblem) full(bg string) string {
 	l, r := e.halves(bg)
 	return l + e.paint(e.centre, 0, bg) + r
+}
+
+// around puts text between the emblem's two halves, mirrored: the left half
+// and centre, the text, then the centre and right half, so the right side is
+// the left side flipped.
+func (e emblem) around(text, gap, bg string) string {
+	l, r := e.halves(bg)
+	c := e.paint(e.centre, 0, bg)
+	return l + c + gap + text + gap + c + r
 }
 
 // wrap puts text in the middle of the emblem, where its centre would be.

@@ -117,7 +117,7 @@ type Model struct {
 	project  *project
 	projUndo *projectUndo
 
-	picker *picker // the Alt+L list
+	picker *picker // the Alt+Shift+S list
 
 	// tab switch mode (tabmode.go)
 	tabMode     bool
@@ -138,6 +138,7 @@ type Model struct {
 	// Modes (modes.go)
 	mode      int
 	modesOpen bool
+	run       *runWin // a program running in a window over the code (run_window.go)
 	modeSel   int
 	weather   *weatherData // the info line's weather (statusinfo.go)
 
@@ -154,6 +155,7 @@ type Model struct {
 	fmListH     int
 	altGr       altGrState    // AltGr tapped twice opens the file manager (altgr.go)
 	kittyMode   string        // the mode kitty was last told (syterm.go)
+	kittyDir    string        // the folder kitty was last told, for sy term (syterm.go)
 	ownWindow   bool          // sy's own kitty window: its text size is kept (fontsize.go)
 	font        fontSizeState // each file's text size (fontsize.go)
 	emblem      emblem        // made fresh each start (emblem.go)
@@ -165,6 +167,7 @@ type Model struct {
 	windowsTick bool          // a step of the people outside is on its way (design_town.go)
 	diary       *diaryState   // diary mode: chapters, pages, the page in focus (diary.go)
 	mgr         *mgState      // manager mode: all of ~/an (manager.go)
+	read        *readState    // Read mode and the reader panel in Text mode (read.go, read_panel.go)
 	brick       *brState      // brick mode: brick inside Symbolizer (brick_mode.go)
 	bk          *brickClient  // brick serve, running in the background (brick_client.go)
 
@@ -192,19 +195,12 @@ func NewModel(path string, line int) (*Model, error) {
 	m.input = newInput()
 	m.startDir, _ = os.Getwd()
 	m.emblem = newEmblem()
+	runDir = ""     // each run of sy is a session of its own (sessions.go)
+	startSessions() // older sessions into folders; leftovers tidied (sessiontidy.go)
 	buf := newDraft()
 	switch {
 	case path == "":
-		// No file named: carry on with today's session, or start a new one.
-		if s, ok := currentSession(); ok {
-			if err := buf.Load(s.Path); err == nil {
-				buf.Draft = true
-				buf.Cursor = Pos{len(buf.Lines) - 1, len(buf.Lines[len(buf.Lines)-1])}
-				m.say("Carrying on with the " + sessionLabel(s.Path) + ". Ctrl+N starts a new one. Alt+L lists them all.")
-			}
-		} else {
-			m.say("New session. It saves by itself. Ctrl+S gives it a name.")
-		}
+		m.say("New session, in a folder of its own. It saves by itself. Ctrl+S gives it a name.")
 	default:
 		abs, _ := filepath.Abs(path)
 		info, err := os.Stat(abs)
@@ -283,7 +279,10 @@ func (m *Model) Init() tea.Cmd {
 	if m.inDraw() {
 		mgr = tea.Batch(mgr, m.enterDraw()) // started as sy draw
 	}
-	return tea.Batch(mgr, fontSizeStart(), checkBrickLamp(), m.tellKittyMode(), m.hl.Want(m.buf.Version(), m.top, m.textHeight()), nextMinute(), loadWeather(), weatherEvery(), m.startLamps(), watchDisk())
+	if m.inRead() {
+		mgr = tea.Batch(mgr, m.enterRead()) // started as sy read
+	}
+	return tea.Batch(mgr, fontSizeStart(), checkBrickLamp(), m.tellKittyMode(), m.tellKittyDir(), m.hl.Want(m.buf.Version(), m.top, m.textHeight()), nextMinute(), loadWeather(), weatherEvery(), m.startLamps(), watchDisk())
 }
 
 func (m *Model) say(s string)    { m.msg, m.msgErr = s, false }
@@ -398,6 +397,9 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	if c := m.tellKittyMode(); c != nil { // kitty's keys can depend on the mode (syterm.go)
 		cmd = tea.Batch(cmd, c)
 	}
+	if c := m.tellKittyDir(); c != nil { // sy term opens in the file's folder (syterm.go)
+		cmd = tea.Batch(cmd, c)
+	}
 	if c := m.fontSizeSync(); c != nil { // each file keeps its own text size (fontsize.go)
 		cmd = tea.Batch(cmd, c)
 	}
@@ -472,6 +474,21 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case mgScanMsg:
 		m.mgScanned(msg.data, msg.err) // manager.go
 		return nil
+	case readScanMsg:
+		m.readScanned(msg.lib) // read_scan.go
+		return nil
+	case readOutMsg:
+		return m.readGot(msg.out) // read.go
+	case runBuiltMsg:
+		return m.runBuilt(msg) // run_window.go
+	case runEndedMsg:
+		return m.runEnded(msg)
+	case runViewTickMsg:
+		return m.runViewFrame(msg) // run_view.go
+	case runHyprTickMsg:
+		return m.runHyprFind(msg) // run_hypr.go
+	case runRawMsg:
+		return tea.Raw(string(msg))
 	case mgDoneMsg:
 		return m.mgDone(msg) // manager_actions.go
 	case weatherMsg:
@@ -513,6 +530,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if cmd, done := m.altGrRelease(msg.Key()); done {
 			return cmd
 		}
+		if m.runShown() && m.runRelease(msg.Key()) {
+			return nil // the program has the keys (run_window.go)
+		}
 		if m.altTapRelease(msg.Key()) { // Design mode: Alt tapped twice is Esc
 			return tea.Batch(m.designFrameCmd(), m.designSaveCmd())
 		}
@@ -553,6 +573,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				return cmd
 			}
 		}
+		if m.mode == 0 && !m.help && m.prompt == pNone && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode {
+			if cmd, done := m.runKey(msg.Key()); done {
+				return cmd // F5 runs the project in a window · the program's keys (run_window.go)
+			}
+		}
 		if keyName(msg.Key()) == "alt+q" {
 			m.help = false
 			m.closePrompt()
@@ -561,6 +586,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if keyName(msg.Key()) == "alt+m" {
 			m.themeOpen = false
 			return m.openModes()
+		}
+		if k := msg.Key(); m.mode == 0 && !m.help && m.learn == nil && m.prompt == pNone && m.picker == nil && !m.themeOpen && !m.modesOpen &&
+			!(m.treeFocus && m.showTree && m.tree != nil) && (k.Text == "¶" || m.altGr.down && k.Code == 'r' && k.Mod == 0) {
+			return m.readPanelKey() // AltGr+R: the reader beside the code (read_panel.go)
 		}
 		switch m.altGrName(msg.Key()) {
 		case "µ", "altgr+m", "alt+t":
@@ -577,6 +606,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.inDesign() && m.learn == nil && !m.help && m.prompt == pNone {
 				m.designPlatesToggle() // the list of name plates (design_labels.go)
 				return tea.Batch(m.designFrameCmd(), m.designSaveCmd())
+			}
+			treeHas := m.treeFocus && m.showTree && m.tree != nil // there it makes the chosen folder the project (tree.go)
+			menuOpen := m.inManager() && m.mgr != nil && m.mgr.menu != nil
+			if !m.inDesign() && !treeHas && !menuOpen && m.learn == nil && m.prompt == pNone {
+				return m.openNewProject() // newproject.go
 			}
 		case "ł", "altgr+l":
 			if m.inDesign() && m.learn == nil && !m.help {
@@ -596,6 +630,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if keyName(msg.Key()) == "f12" && !m.help && m.prompt == pNone {
 			return m.brickLearningSwitch() // brick learning on/off, in every mode (brick_learning.go)
+		}
+		if m.mode == 0 && m.read != nil && m.read.panel && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
+			if m.read.focus {
+				return m.readPanelFocusKey(msg.Key()) // read_panel.go
+			}
+			if n := keyName(msg.Key()); n == "alt+pgdown" || n == "alt+pgup" {
+				return m.readPanelTurn(n)
+			}
+		}
+		if m.inRead() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
+			return m.readKey(msg.Key()) // read.go
 		}
 		if m.inBrick() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
 			name := keyName(msg.Key())
@@ -655,6 +700,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.MouseClickMsg:
 		m.sugg = nil
 		m.altTap = false // Alt held for a click is not Alt tapped
+		m.runCalibrate(msg.Mouse().X, msg.Mouse().Y, true) // its own window: where kitty's grid is (run_hypr.go)
+		if m.runMouseHere(msg.Mouse().X, msg.Mouse().Y) && m.prompt == pNone && m.picker == nil {
+			return m.runPress(msg.Mouse()) // the program's window (run_box.go)
+		}
+		if m.run != nil && m.run.focus {
+			m.run.focus = false // a click outside the program's window: the keys come back
+		}
 		if m.diaryViewer() && msg.Mouse().Y != 0 && !m.help {
 			return nil // the page viewer has nothing to click but the top panel
 		}
@@ -674,8 +726,19 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.inDraw() && !m.help && m.prompt == pNone && msg.Mouse().Y >= m.boardTop() && msg.Mouse().Y < m.boardTop()+m.boardH() {
 			return m.drawPress(msg.Mouse()) // draw_keys.go
 		}
+		if !m.help && m.prompt == pNone && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && m.picker == nil &&
+			(m.readHere(msg.Mouse().Y) || m.mode == 0 && m.readPanelHere(msg.Mouse().X, msg.Mouse().Y)) {
+			return m.readClick(msg.Mouse()) // Read mode or the reader panel (read_mouse.go)
+		}
+		if m.mode == 0 && m.read != nil && m.read.panel && m.read.focus && msg.Mouse().Y >= textTop {
+			m.read.focus = false // a click in the code takes the keys back from the reader
+		}
 		return m.mouseClick(msg.Mouse())
 	case tea.MouseMotionMsg:
+		m.runCalibrate(msg.Mouse().X, msg.Mouse().Y, false)
+		if m.runMotion(msg.Mouse()) {
+			return nil // the program's window dragged, or the mouse over the program (run_box.go)
+		}
 		if m.inDesign() && m.design != nil && (m.design.drag != dragNone || m.design.rackPress != nil || m.design.pinPress != nil) {
 			return m.designMotion(msg.Mouse())
 		}
@@ -701,6 +764,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		return m.mouseDrag(msg.Mouse())
 	case tea.MouseReleaseMsg:
+		if m.runReleaseMouse(msg.Mouse()) {
+			return nil
+		}
 		if m.inDesign() && m.design != nil && (m.design.drag != dragNone || m.design.rackPress != nil || m.design.pinPress != nil) {
 			return m.designRelease()
 		}
@@ -731,6 +797,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.helpTop = max(0, m.helpTop+n)
 			return nil
 		}
+		if m.runMouseHere(msg.Mouse().X, msg.Mouse().Y) {
+			m.runViewWheel(msg.Mouse(), n < 0) // over the program: its wheel (run_view.go)
+			return nil
+		}
 		if m.designMouseHere(msg.Mouse().Y) {
 			return m.designWheel(msg.Mouse())
 		}
@@ -749,6 +819,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.inManager() {
 			m.managerWheel(n / 3)
+			return nil
+		}
+		if m.readHere(msg.Mouse().Y) || m.mode == 0 && m.readPanelHere(msg.Mouse().X, msg.Mouse().Y) {
+			m.readWheel(n / 3) // read_mouse.go
 			return nil
 		}
 		if m.showTree && m.tree != nil {
@@ -812,17 +886,18 @@ func init() {
 			m.moveTo(Pos{m.buf.Cursor.Row, len(m.line(m.buf.Cursor.Row))}, false)
 			return nil
 		},
-		"pgup":      func(m *Model) tea.Cmd { m.page(-1, false); return nil },
-		"pgdown":    func(m *Model) tea.Cmd { m.page(1, false); return nil },
-		"alt+up":    func(m *Model) tea.Cmd { m.block(-1); return nil },
-		"alt+down":  func(m *Model) tea.Cmd { m.block(1); return nil },
-		"ctrl+home": func(m *Model) tea.Cmd { m.moveTo(Pos{}, false); return nil },
-		"ctrl+end":  func(m *Model) tea.Cmd { m.moveTo(m.endOfFile(), false); return nil },
-		"alt+l":     func(m *Model) tea.Cmd { return m.openLoadList() },
-		"alt+o":     func(m *Model) tea.Cmd { return m.openTree(false) },
-		"alt+j":     func(m *Model) tea.Cmd { return m.toggleCentre() },
-		"alt+z":     func(m *Model) tea.Cmd { return m.toggleWrap() },
-		"alt+f":     func(m *Model) tea.Cmd { return m.askSticker() }, // a note's sticker (notes.go)
+		"pgup":        func(m *Model) tea.Cmd { m.page(-1, false); return nil },
+		"pgdown":      func(m *Model) tea.Cmd { m.page(1, false); return nil },
+		"alt+up":      func(m *Model) tea.Cmd { m.block(-1); return nil },
+		"alt+down":    func(m *Model) tea.Cmd { m.block(1); return nil },
+		"ctrl+home":   func(m *Model) tea.Cmd { m.moveTo(Pos{}, false); return nil },
+		"ctrl+end":    func(m *Model) tea.Cmd { m.moveTo(m.endOfFile(), false); return nil },
+		"alt+shift+s": func(m *Model) tea.Cmd { return m.openLoadList() }, // the sessions list (sessions.go)
+		"alt+S":       func(m *Model) tea.Cmd { return m.openLoadList() },
+		"alt+o":       func(m *Model) tea.Cmd { return m.openTree(false) },
+		"alt+j":       func(m *Model) tea.Cmd { return m.toggleCentre() },
+		"alt+z":       func(m *Model) tea.Cmd { return m.toggleWrap() },
+		"alt+f":       func(m *Model) tea.Cmd { return m.askSticker() }, // a note's sticker (notes.go)
 		// On a UK keyboard Right Alt+S types ß and Right Alt+O types ø, so
 		// these letters are commands, not text.
 		"ß":      func(m *Model) tea.Cmd { return m.save() },

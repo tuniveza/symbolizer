@@ -55,6 +55,53 @@ func (m *Model) tellKittyMode() tea.Cmd {
 	return tea.Raw("\x1b]1337;SetUserVar=sy_mode=" + base64.StdEncoding.EncodeToString([]byte(name)) + "\x07")
 }
 
+// termDir is the folder sy term should be in: the file's own folder, or for a
+// session with no name yet the folder its language goes in (langdir.go), else ~/an.
+func (m *Model) termDir() string {
+	if m.buf.Path != "" && !m.buf.Draft {
+		return filepath.Dir(m.buf.Path)
+	}
+	if m.buf.Draft { // a session: its own folder (sessions.go)
+		if m.buf.Path != "" && filepath.Dir(m.buf.Path) != sessionDir() {
+			return filepath.Dir(m.buf.Path)
+		}
+		if d, err := ensureRunDir(); err == nil {
+			return d
+		}
+	}
+	ext := ".txt"
+	for _, l := range languages {
+		if l.Name == m.hl.Name {
+			ext = l.Ext
+			break
+		}
+	}
+	for d := homeFor("x" + ext); d != ""; d = filepath.Dir(d) {
+		if info, err := os.Stat(d); err == nil && info.IsDir() {
+			return d // the nearest folder that exists: ~/an/co/zi before any Zig is saved is ~/an/co
+		}
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	return m.startDir
+}
+
+// tellKittyDir tells kitty the folder sy term should be in, as the user
+// variable sy_dir, when it changed. ~/.config/kitty/sy_term.py opens sy term
+// there, and moves an idle one there when it is shown again.
+func (m *Model) tellKittyDir() tea.Cmd {
+	if os.Getenv("KITTY_WINDOW_ID") == "" || m.quitClean { // closing: never make the session folder again
+		return nil
+	}
+	d := m.termDir()
+	if d == "" || d == m.kittyDir {
+		return nil
+	}
+	m.kittyDir = d
+	return tea.Raw("\x1b]1337;SetUserVar=sy_dir=" + base64.StdEncoding.EncodeToString([]byte(d)) + "\x07")
+}
+
 // closeIdleSyTerms: Symbolizer is closing. Its sy term panes in this tab
 // close with it when all they hold is an idle shell, so the whole kitty
 // window goes and the next Left Alt + AltGr opens a new Symbolizer (the

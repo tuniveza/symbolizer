@@ -21,7 +21,7 @@ const (
 
 // zone gives the margins either side of the text, and the text's width.
 func (m *Model) zone() (left, text, right int) {
-	avail := m.width - m.treeWidth()
+	avail := m.width - m.treeWidth() - m.readPanelW() // the reader panel takes the right (read_panel.go)
 	gw := m.gutterWidth()
 	want := m.zoneWidth
 	if want <= 0 {
@@ -127,7 +127,7 @@ func (m *Model) marginPress(x, y int) bool {
 // is, and the other margin becomes the same width so the zone stays centred.
 func (m *Model) marginDrag(x int) {
 	base := m.treeWidth()
-	avail := m.width - base
+	avail := m.width - base - m.readPanelW()
 	gw := m.gutterWidth()
 	margin := x - base + 1 // left handle: the margin ends at the mouse
 	if m.dragMargin == "right" {

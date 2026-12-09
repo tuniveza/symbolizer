@@ -54,6 +54,17 @@ func (m *Model) View() tea.View {
 		sb.WriteString(paintRow(m.managerStatus(), m.height-2, m.width))
 		sb.WriteByte('\n')
 		sb.WriteString(m.bottomLine())
+	case m.inRead():
+		sb.WriteString(paintRow(m.topPanel(), 0, m.width))
+		sb.WriteByte('\n')
+		sb.WriteString(paintRow(m.tabBar(), 1, m.width))
+		sb.WriteByte('\n')
+		m.readRows(&sb) // read.go
+		sb.WriteString(paintRow(m.infoLine(), m.height-3, m.width))
+		sb.WriteByte('\n')
+		sb.WriteString(paintRow(m.readStatus(), m.height-2, m.width))
+		sb.WriteByte('\n')
+		sb.WriteString(m.bottomLine())
 	case m.inDesign():
 		sb.WriteString(paintRow(m.topPanel(), 0, m.width))
 		sb.WriteByte('\n')
@@ -116,6 +127,10 @@ func (m *Model) View() tea.View {
 			var text strings.Builder
 			m.drawText(&text)
 			rows = m.withMargins(strings.Split(strings.TrimSuffix(text.String(), "\n"), "\n"))
+			rows = m.withReadPanel(rows) // the reader beside the code (read_panel.go)
+		}
+		if m.mode == 0 {
+			rows = m.withRunBox(rows) // a program's window over the code (run_box.go)
 		}
 		for _, r := range rows {
 			sb.WriteString(r)
@@ -146,7 +161,7 @@ func (m *Model) View() tea.View {
 	if m.learn != nil {
 		content = m.overlay(content, m.learnBox()) // learn.go
 	}
-	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !(m.treeFocus && m.showTree) {
+	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !m.inRead() && !(m.read != nil && m.read.panel && m.read.focus) && !(m.treeFocus && m.showTree) {
 		content = m.overlaySuggest(content) // suggest.go
 	}
 	content = m.overlayPlate(content)
@@ -165,7 +180,7 @@ func (m *Model) View() tea.View {
 	v.ForegroundColor = hex(cText)
 	name := m.tabName(m.cur) + " — Symbolizer"
 	v.WindowTitle = name
-	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && modes[m.mode].ready && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !(m.treeFocus && m.showTree && m.prompt == pNone) {
+	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && modes[m.mode].ready && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !m.inRead() && !(m.read != nil && m.read.panel && m.read.focus && m.mode == 0 && m.prompt == pNone) && !(m.treeFocus && m.showTree && m.prompt == pNone) {
 		v.Cursor = m.cursor()
 	}
 	return v

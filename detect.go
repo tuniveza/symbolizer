@@ -70,6 +70,17 @@ var languages = []language{
 	{"Lua", ".lua", cues(
 		`^\s*local\s+\w+`, 3, `^\s*end\s*[,)]?\s*$`, 3, `\bthen\s*$`, 2, `~=`, 2,
 		`\bfunction\s+[\w.:]+\s*\(`, 2, `\bpairs\(|\bipairs\(`, 3, `\.\.`, 1)},
+	{"Ruby", ".rb", cues(
+		`^\s*def\s+\w+[?!]?(\(.*\))?\s*$`, 3, `^\s*end\s*$`, 1, `^\s*puts\s`, 3, `^\s*require(_relative)?\s+['"]`, 3,
+		`\.each(_with_index)?\s+do\s*\|`, 5, `\battr_(reader|writer|accessor)\b`, 5, `^\s*class\s+\w+(\s*<\s*[\w:]+)?\s*$`, 2,
+		`\bdo\s*\|\w+(,\s*\w+)*\|`, 4, `#\{[^}]+\}`, 2, `\bnil\b`, 1, `\.(nil|empty|include)\?`, 4)},
+	{"Odin", ".odin", cues(`::\s*proc\b`, 8, `^import\s+"core:`, 8, `\bfmt\.println\(`, 1)},
+	{"Gleam", ".gleam", cues(`^import\s+gleam/`, 8, `^pub\s+fn\s+\w+\(`, 4, `\bio\.println\(`, 2, `\|>`, 1)},
+	{"Haxe", ".hx", cues(`\bstatic\s+(public\s+)?function\s+main\s*\(`, 8, `\btrace\s*\(`, 3, `\bfunction\s+\w+\s*\(.*\)\s*:\s*\w+`, 3)},
+	{"Zig", ".zig", cues(`@import\("std"\)`, 8, `\bpub\s+fn\s+main\(\)\s*!?void`, 6, `\bstd\.debug\.print\(`, 5)},
+	{"Swift", ".swift", cues(`^import\s+(Foundation|SwiftUI|UIKit|AppKit)\b`, 8, `\bguard\s+let\b`, 5, `\bfunc\s+\w+\(.*\)\s*->`, 3, `\bvar\s+\w+\s*:\s*\w+`, 1)},
+	{"V", ".v", cues(`^module\s+main\s*$`, 6, `\bfn\s+main\(\)\s*\{`, 2, `\bprintln\('`, 4, `\bmut\s+\w+\s*:=`, 5)},
+	{"Dart", ".dart", cues(`^import\s+'package:`, 8, `\bvoid\s+main\(\)`, 3, `\bfinal\s+\w+\s*=`, 2)},
 	{"PHP", ".php", cues(`<\?php`, 12, `\$\w+\s*=`, 1, `\becho\s`, 1)},
 	{"HTML", ".html", cues(
 		`(?i)<!DOCTYPE\s+html`, 8, `(?i)<html\b`, 6, `(?i)</(div|p|span|body|head|ul|li|a|section)>`, 3)},

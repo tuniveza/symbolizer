@@ -1,7 +1,7 @@
 // Symbolizer: a text editor for any terminal, in the Emberistal theme.
 //
 //	sy                 open again what was open when sy last closed
-//	sy --new           start with today's session instead
+//	sy --new           start with a new session (a folder of its own) instead
 //	sy notes.txt       open (or create) notes.txt
 //	sy notes.txt +42   open notes.txt at line 42
 //	sy -t FOLDER       open the text files in a folder and its folders as tabs
@@ -12,6 +12,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -33,7 +34,7 @@ func main() {
 		case a == "-h" || a == "--help":
 			fmt.Println("Symbolizer " + version + ", a text editor in the Emberistal theme.\n\n" +
 				"  sy                 open again what was open when sy last closed\n" +
-				"  sy --new           Text mode: carry on with today's session (a draft with no name)\n" +
+				"  sy --new           Text mode: a new session, in a folder of its own (a draft with no name)\n" +
 				"  sy design          Design mode   (zsh: de)\n" +
 				"  sy slide           Slides mode   (zsh: sli)\n" +
 				"  sy diary           Diary mode    (zsh: syd, di)\n" +
@@ -88,7 +89,7 @@ func main() {
 	}
 	designFrames, designSaveLater, designAnims = true, true, true
 	p := tea.NewProgram(m, tea.WithFPS(120)) // 120: the most Bubble Tea allows, smoother scrolling
-	syProgram = p // Codex sends its real-font pictures through it (codex_letters.go)
+	syProgram = p                            // Codex sends its real-font pictures through it (codex_letters.go)
 	_, err = p.Run()
 	roomSound.quiet() // the music stopped (design_music.go)
 	if m.design != nil {
@@ -106,10 +107,11 @@ func main() {
 	m.saveLastOpen()
 	closeIdleSyTerms() // its idle sy term panes go too: the window closes (syterm.go)
 	brPreviewQuit()    // and brick's live window (brick_builder.go)
+	runQuit()          // and a program run with F5 (run_window.go)
 	codexShadeDrop()   // the desktop shader may cover it again (codex_shade.go)
 	for _, t := range m.tabs {
 		if t.buf.Draft && fileExists(t.buf.Path) {
-			fmt.Println("Session kept: " + shortPath(t.buf.Path) + "   (sy carries on with it for 24 hours; Alt+L lists all sessions)")
+			fmt.Println("Session kept: " + shortPath(filepath.Dir(t.buf.Path)) + "   (Alt+Shift+S lists all sessions)")
 		}
 	}
 	if err != nil {

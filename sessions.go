@@ -13,13 +13,20 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// Sessions are drafts: text with no name yet. Each one is a file in
-// ~/.local/share/symbolizer/sessions, saved after every change.
+// Sessions are drafts: text with no name yet, saved after every change.
 //
-// A session stays open for 24 hours after its last change. Starting sy
-// without a file name continues that session. After 24 hours without a
-// change the session is concluded: sy starts a new one, but the old one is
-// kept and can be opened (and written to) again from Alt+L.
+// Each run of sy (open to close) is its own session, with its own folder:
+// ~/.local/share/symbolizer/sessions/session-2026-12-08-174114/ holds the
+// session's text (session-….txt, plus -2, -3 … for more new tabs) and
+// anything made next to it, so sy term opens there and builds land there.
+// The folder is made when first needed (typing, or sy term on a session).
+//
+// Closing sy tidies the run's folder: it is kept if anything was written in
+// it or it holds a file you made; it goes (to the Trash, so nothing is lost)
+// if it is empty or holds only things a build makes again (sessiontidy.go).
+// Earlier sessions are never opened by themselves; Alt+Shift+S lists them.
+// Sessions from before 8 Dec 2026 were single files; sy moves each into a
+// folder of its own when it starts.
 
 const sessionLife = 24 * time.Hour
 
@@ -32,23 +39,59 @@ func sessionDir() string {
 	return filepath.Join(base, "symbolizer", "sessions")
 }
 
-func newSessionPath() (string, error) {
+// runDir is this run's session folder ("" until first needed).
+var runDir string
+
+// ensureRunDir makes this run's session folder if it is not there yet.
+func ensureRunDir() (string, error) {
+	if runDir != "" && fileExists(runDir) {
+		return runDir, nil
+	}
 	dir := sessionDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	name := "session-" + time.Now().Format("2006-01-02-150405")
-	path := filepath.Join(dir, name+".txt")
+	d := filepath.Join(dir, name)
+	for i := 2; fileExists(d) || fileExists(d+".txt"); i++ {
+		d = filepath.Join(dir, fmt.Sprintf("%s-%d", name, i))
+	}
+	if err := os.Mkdir(d, 0o700); err != nil {
+		return "", err
+	}
+	runDir = d
+	return d, nil
+}
+
+// newSessionPath is where a new session's text goes: in this run's folder.
+func newSessionPath() (string, error) {
+	d, err := ensureRunDir()
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Base(d)
+	path := filepath.Join(d, name+".txt")
 	for i := 2; fileExists(path); i++ {
-		path = filepath.Join(dir, fmt.Sprintf("%s-%d.txt", name, i))
+		path = filepath.Join(d, fmt.Sprintf("%s-%d.txt", name, i))
 	}
 	return path, nil
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// isSession: a session's text, in its own folder (or, from before, loose in
+// the sessions folder).
 func isSession(path string) bool {
-	return path != "" && filepath.Dir(path) == sessionDir()
+	if path == "" {
+		return false
+	}
+	dir := filepath.Dir(path)
+	if dir == sessionDir() {
+		return true
+	}
+	base := filepath.Base(path)
+	return filepath.Dir(dir) == sessionDir() && strings.HasPrefix(filepath.Base(dir), "session-") &&
+		strings.HasPrefix(base, "session-") && strings.HasSuffix(base, ".txt")
 }
 
 type sessionInfo struct {
@@ -63,17 +106,32 @@ func (s sessionInfo) Open() bool { return time.Since(s.Changed) < sessionLife }
 
 // listSessions returns every session, newest change first.
 func listSessions() []sessionInfo {
+	var paths []string
 	entries, _ := os.ReadDir(sessionDir())
-	var out []sessionInfo
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), "session-") || !strings.HasSuffix(e.Name(), ".txt") {
+		name := e.Name()
+		if !strings.HasPrefix(name, "session-") {
 			continue
 		}
-		info, err := e.Info()
+		if e.IsDir() {
+			inner, _ := os.ReadDir(filepath.Join(sessionDir(), name))
+			for _, f := range inner {
+				p := filepath.Join(sessionDir(), name, f.Name())
+				if !f.IsDir() && isSession(p) {
+					paths = append(paths, p)
+				}
+			}
+		} else if strings.HasSuffix(name, ".txt") {
+			paths = append(paths, filepath.Join(sessionDir(), name))
+		}
+	}
+	var out []sessionInfo
+	for _, p := range paths {
+		info, err := os.Stat(p)
 		if err != nil {
 			continue
 		}
-		s := sessionInfo{Path: filepath.Join(sessionDir(), e.Name()), Changed: info.ModTime()}
+		s := sessionInfo{Path: p, Changed: info.ModTime()}
 		if data, err := os.ReadFile(s.Path); err == nil {
 			text := string(data)
 			s.Lines = strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
@@ -91,11 +149,15 @@ func listSessions() []sessionInfo {
 	return out
 }
 
-// currentSession is the session changed in the last 24 hours, if any.
+// currentSession is this run's session, once it has one.
 func currentSession() (sessionInfo, bool) {
-	all := listSessions()
-	if len(all) > 0 && all[0].Open() {
-		return all[0], true
+	if runDir == "" {
+		return sessionInfo{}, false
+	}
+	for _, s := range listSessions() {
+		if filepath.Dir(s.Path) == runDir {
+			return s, true
+		}
 	}
 	return sessionInfo{}, false
 }
@@ -123,7 +185,7 @@ func sessionLabel(path string) string {
 	return "session " + base
 }
 
-// ---- the Alt+L list ------------------------------------------------------------
+// ---- the Alt+Shift+S list ------------------------------------------------------------
 
 type pickItem struct {
 	label string
@@ -148,9 +210,9 @@ func (m *Model) openLoadList() tea.Cmd {
 	}
 	for _, s := range listSessions() {
 		s := s
-		state := stHelpNew.Render("concluded")
-		if s.Open() {
-			state = stModified.Background(hex(cBG)).Render("open")
+		state := stHelpNew.Render("earlier")
+		if filepath.Dir(s.Path) == runDir {
+			state = stModified.Background(hex(cBG)).Render("this session")
 		}
 		if s.Path == m.buf.Path {
 			state += stHelpNew.Render(" · on screen now")
@@ -183,7 +245,7 @@ func (m *Model) openLoadList() tea.Cmd {
 func (m *Model) pickerKey(name string) tea.Cmd {
 	p := m.picker
 	switch name {
-	case "esc", "ctrl+l", "alt+l":
+	case "esc", "ctrl+l", "alt+shift+s", "alt+S":
 		m.picker = nil
 	case "up", "alt+up", "shift+tab":
 		p.sel = max(0, p.sel-1)

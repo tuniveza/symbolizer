@@ -26,6 +26,7 @@ func TestMain(m *testing.M) {
 	codexTurns = false              // a codex's pages are there at once (codex_test.go)
 	fontSizeKeep = false            // never touch the real window's text size (fontsize.go)
 	codexRealFonts = false          // big Codex letters as blocks: the tests read them (codex_letters.go)
+	readKitty = false               // Read mode shows Colour, not kitty pictures (read_pdf.go)
 	os.Setenv("PATH", "")           // no wl-copy, gio ...: tests never touch the desktop
 	code := m.Run()
 	os.RemoveAll(dir)
@@ -639,7 +640,7 @@ func TestAutosavePausesWhenAnotherProgramChangesTheFile(t *testing.T) {
 	if !m.savePaused {
 		t.Fatal("saving did not pause")
 	}
-	press(m, "alt+l") // the list: first row = this file from disk
+	press(m, "alt+shift+s") // the list: first row = this file from disk
 	press(m, "enter")
 	want(t, m, "theirs", m.buf.Cursor)
 	if m.savePaused {
@@ -674,41 +675,95 @@ func TestSessions(t *testing.T) {
 	if !isSession(first) || !fileExists(first) {
 		t.Fatalf("session not saved: %q", first)
 	}
-	// sy again the same day: carries on with it
+	if d := filepath.Dir(first); filepath.Dir(d) != sessionDir() || filepath.Base(first) != filepath.Base(d)+".txt" {
+		t.Fatalf("session %q is not in a folder of its own", first)
+	}
+	// sy again: a new session of its own, the first one is not opened by itself
 	m2, _ := NewModel("", 0)
+	m2.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	want(t, m2, "", Pos{0, 0})
+	typeStr(m2, "second")
+	runSave(m2)
+	if filepath.Dir(m2.buf.Path) == filepath.Dir(first) {
+		t.Fatal("the second run should have its own folder")
+	}
+	// the first one is still in the list and can be written to
+	m2.openLoadList()
+	if m2.picker == nil || len(m2.picker.items) != 2 {
+		t.Fatal("the list should show both sessions")
+	}
+	if !strings.Contains(ansi.Strip(m2.View().Content), "earlier") {
+		t.Fatal("the list does not mark the earlier session")
+	}
+	m2.picker.sel = 1 // newest first: the second is on top
+	press(m2, "enter")
 	want(t, m2, "first idea", Pos{0, 10})
-	// 25 hours later: concluded, so a new session starts
-	old := time.Now().Add(-25 * time.Hour)
-	os.Chtimes(first, old, old)
-	m3, _ := NewModel("", 0)
-	m3.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	want(t, m3, "", Pos{0, 0})
-	// the old one is still in the Alt+L list and can be written to
-	press(m3, "alt+l")
-	if m3.picker == nil || len(m3.picker.items) != 1 {
-		t.Fatal("Alt+L does not list the concluded session")
-	}
-	if !strings.Contains(ansi.Strip(m3.View().Content), "concluded") {
-		t.Fatal("the list does not say concluded")
-	}
-	press(m3, "enter")
-	want(t, m3, "first idea", Pos{0, 10})
-	typeStr(m3, " and more")
-	runSave(m3)
+	typeStr(m2, " and more")
+	runSave(m2)
 	if data, _ := os.ReadFile(first); string(data) != "first idea and more\n" {
-		t.Fatalf("writing to the concluded session: %q", data)
+		t.Fatalf("writing to the earlier session: %q", data)
 	}
-	// written today, so it is open again
-	if s, ok := currentSession(); !ok || s.Path != first {
-		t.Fatal("a concluded session written to again should be open again")
+}
+
+// Closing sy tidies its session folder: kept if anything is worth keeping,
+// otherwise gone (to the Trash when it held build leftovers).
+func TestSessionFolderTidy(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	run := func(setup func(dir string)) string {
+		m, _ := NewModel("", 0)
+		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		d, _ := ensureRunDir()
+		setup(d)
+		press(m, "alt+q")
+		return d
+	}
+	// nothing typed: the empty folder goes
+	if d := run(func(string) {}); fileExists(d) {
+		t.Fatal("an empty session folder should go")
+	}
+	// only a compiled program: to the Trash
+	d := run(func(d string) { os.WriteFile(filepath.Join(d, "prog"), []byte("\x7fELF..."), 0o755) })
+	if fileExists(d) || !fileExists(filepath.Join(data, "Trash", "files", filepath.Base(d), "prog")) {
+		t.Fatal("a folder with only a build leftover should go to the Trash")
+	}
+	// a file you made: kept
+	if d := run(func(d string) { os.WriteFile(filepath.Join(d, "notes.md"), []byte("plan"), 0o644) }); !fileExists(d) {
+		t.Fatal("a folder with a file you made should stay")
+	}
+	// writing in the session: kept
+	m, _ := NewModel("", 0)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	typeStr(m, "keep me")
+	runSave(m)
+	kept := filepath.Dir(m.buf.Path)
+	press(m, "alt+q")
+	if !fileExists(kept) {
+		t.Fatal("a session with writing in it should stay")
+	}
+}
+
+// Sessions from before folders each move into a folder of their own.
+func TestOldSessionsMoveIntoFolders(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	dir := sessionDir()
+	os.MkdirAll(dir, 0o700)
+	os.WriteFile(filepath.Join(dir, "session-2026-11-14-230853.txt"), []byte("int main(){}"), 0o644)
+	os.WriteFile(filepath.Join(dir, "session-2026-11-14-230853"), []byte("\x7fELF"), 0o755)
+	NewModel("", 0)
+	f := filepath.Join(dir, "session-2026-11-14-230853")
+	if !fileExists(filepath.Join(f, "session-2026-11-14-230853.txt")) || !fileExists(filepath.Join(f, "session-2026-11-14-230853")) {
+		t.Fatal("the old session and its program should be in its folder")
 	}
 }
 
 func TestCtrlSNamesSessionWithDetectedEnding(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	dir := t.TempDir()
+	an := t.TempDir()
+	t.Setenv("SY_AN_DIR", an) // code goes in its language's folder in ~/an/co
+	dir := filepath.Join(an, "co", "c+")
 	m, _ := NewModel("", 0)
-	m.startDir = dir
+	m.startDir = t.TempDir()
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	typeStr(m, "#include <iostream>\nint main() {\nstd::cout << 1;\n}")
 	runSave(m)
@@ -1025,11 +1080,11 @@ func TestAltOAltL(t *testing.T) {
 	}
 	typeStr(m, " more")
 	runSave(m) // makes a session, so the load list has a row
-	press(m, "alt+l")
+	press(m, "alt+shift+s")
 	if m.picker == nil {
-		t.Fatal("Alt+L did not open the load list")
+		t.Fatal("Alt+Shift+S did not open the sessions list")
 	}
-	press(m, "alt+l")
+	press(m, "alt+shift+s")
 	if m.picker != nil {
 		t.Fatal("Alt+L again should close the load list")
 	}
@@ -1551,10 +1606,10 @@ func TestSessionNames(t *testing.T) {
 	}
 	// Ctrl+S offers it; Enter on its own takes it
 	dir := t.TempDir()
-	m.startDir = dir
+	t.Setenv("SY_AN_DIR", dir) // Python goes in ~/an/co/py (langdir.go)
 	press(m, "ctrl+s")
 	press(m, "enter")
-	if !fileExists(filepath.Join(dir, "tidy_room.py")) {
+	if !fileExists(filepath.Join(dir, "co", "py", "tidy_room.py")) {
 		t.Fatal("Enter did not save under the suggested name")
 	}
 }

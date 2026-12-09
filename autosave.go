@@ -114,7 +114,7 @@ func (m *Model) finishSave(msg saveDone) {
 
 func (m *Model) pauseSaving() {
 	m.savePaused = true
-	m.sayErr("Another program changed this file. Saving is paused. Alt+L → reload it, or Ctrl+S → keep yours.")
+	m.sayErr("Another program changed this file. Saving is paused. Alt+Shift+S → reload it, or Ctrl+S → keep yours.")
 }
 
 // saveNow saves at once (Ctrl+S, quitting, switching files). It returns
