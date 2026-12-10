@@ -164,6 +164,9 @@ func (m *Model) View() tea.View {
 	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !m.inRead() && !(m.read != nil && m.read.panel && m.read.focus) && !(m.treeFocus && m.showTree) {
 		content = m.overlaySuggest(content) // suggest.go
 	}
+	if m.micro.open && !m.help && m.picker == nil {
+		content = m.overlayMicro(content) // micro.go
+	}
 	content = m.overlayPlate(content)
 	v := tea.NewView(content)
 	v.AltScreen = true

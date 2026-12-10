@@ -138,7 +138,8 @@ type Model struct {
 	// Modes (modes.go)
 	mode      int
 	modesOpen bool
-	run       *runWin // a program running in a window over the code (run_window.go)
+	micro     microState // the micro panel: stopwatch, pomodoro, timer, tally (micro.go)
+	run       *runWin    // a program running in a window over the code (run_window.go)
 	modeSel   int
 	weather   *weatherData // the info line's weather (statusinfo.go)
 
@@ -467,6 +468,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.blurred = true
 		m.keys = keyMode{} // keys let go in another window are never reported
 		return nil
+	case microTickMsg:
+		return m.microTick(msg) // micro.go
 	case minuteTick:
 		return nextMinute() // draw again: the time in words moves on
 	case weatherTick:
@@ -571,6 +574,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.tabMode {
 			if cmd, done := m.tabModeKey(msg.Key()); done {
 				return cmd
+			}
+		}
+		if m.prompt == pNone {
+			if cmd, done := m.microKey(msg.Key()); done {
+				return cmd // Alt+Space: the micro panel, and its keys while it is open (micro.go)
 			}
 		}
 		if m.mode == 0 && !m.help && m.prompt == pNone && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode {
@@ -699,7 +707,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return cmd
 	case tea.MouseClickMsg:
 		m.sugg = nil
-		m.altTap = false // Alt held for a click is not Alt tapped
+		m.altTap = false                                   // Alt held for a click is not Alt tapped
 		m.runCalibrate(msg.Mouse().X, msg.Mouse().Y, true) // its own window: where kitty's grid is (run_hypr.go)
 		if m.runMouseHere(msg.Mouse().X, msg.Mouse().Y) && m.prompt == pNone && m.picker == nil {
 			return m.runPress(msg.Mouse()) // the program's window (run_box.go)

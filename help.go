@@ -244,6 +244,12 @@ var helpGroups = []helpGroup{
 		{"  Esc · Alt + PgDn / PgUp", "  keys back to the code · turn its pages while you type"},
 		{"  mouse", "  click a PDF to choose it, double-click to read it · the buttons on the bottom row · the wheel scrolls"},
 	}},
+	{"Micro panel (every mode but Design)", false, []helpLine{
+		{"Alt + Space", "open or close the micro panel: stopwatch, pomodoro, timer and tally, all in words. They keep running when it is closed"},
+		{"  ← → · 1–4", "  choose a tool"},
+		{"  Space · R", "  start or stop · reset"},
+		{"  + −", "  the timer's minutes · the tally up or down"},
+	}},
 	{"Your program in a window (Text mode)", false, []helpLine{
 		{"F5 · AltGr + B", "build the project of the file open (make.sh or Makefile) and run it in a window over the code. Again: build and run again"},
 		{"F6", "switch: inside sy (its picture drawn in sy) ⇄ its own window (a real window floating over sy). The program starts again"},
