@@ -245,7 +245,7 @@ var helpGroups = []helpGroup{
 		{"  mouse", "  click a PDF to choose it, double-click to read it · the buttons on the bottom row · the wheel scrolls"},
 	}},
 	{"Your program in a window (Text mode)", false, []helpLine{
-		{"F5", "build the project of the file open (make.sh or Makefile) and run it in a window over the code. Again: build and run again"},
+		{"F5 · AltGr + B", "build the project of the file open (make.sh or Makefile) and run it in a window over the code. Again: build and run again"},
 		{"F6", "switch: inside sy (its picture drawn in sy) ⇄ its own window (a real window floating over sy). The program starts again"},
 		{"Shift + F5", "stop it and close the window"},
 		{"mouse", "drag the title bar to move it · drag ◢ to resize it · the title bar's buttons: run again, switch, ✕"},

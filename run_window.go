@@ -25,6 +25,7 @@ import (
 // "can we have both but get to pick with some toggle").
 //
 //	F5         build the project of the file open and run it in the window
+//	AltGr+B    the same as F5 (owner asked, 10 Dec 2026)
 //	           (again: build it and run it again)
 //	Shift+F5   stop it and close the window
 //	F6         switch: inside sy ⇄ its own window (the program starts again)
@@ -190,11 +191,14 @@ func runBinary(dir, name string) string {
 
 // ---- keys ----------------------------------------------------------------------------
 
-// runKey takes F5, Shift+F5 and F6 (in Text mode), and every key while the program has them.
+// runKey takes F5 (or AltGr+B), Shift+F5 and F6 (in Text mode), and every key while the program has them.
 func (m *Model) runKey(k tea.Key) (tea.Cmd, bool) {
 	name := keyName(k)
+	if m.altGr.down && k.Code == 'b' && k.Mod == 0 || k.Text == "“" && !m.inBrick() {
+		name = "altgr+b" // AltGr+B (it types “ on a UK keyboard) builds and runs, like F5
+	}
 	switch name {
-	case "f5":
+	case "f5", "altgr+b":
 		return m.runStart(), true
 	case "shift+f5":
 		if m.run == nil {
