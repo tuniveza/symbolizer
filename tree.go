@@ -13,8 +13,8 @@ import (
 )
 
 // The file manager: a folder tree down the left side. sy FOLDER opens a
-// folder as a project with the tree showing; Alt+O or Ctrl+B shows it at
-// any time. Typing finds files anywhere in the project.
+// folder with the tree showing; Alt+O or Ctrl+B shows it at any time.
+// Typing finds files anywhere under its folder.
 
 type node struct {
 	name     string
@@ -35,7 +35,7 @@ type fileTree struct {
 	showHidden bool
 	query      string   // typed letters: find files by name
 	found      []string // paths that match query
-	all        []string // every file in the project, for finding (read once)
+	all        []string // every file under the folder, for finding (read once)
 }
 
 const findLimit = 60000 // files read for finding; enough for big projects
@@ -233,19 +233,6 @@ func (m *Model) treeKey(k tea.Key) tea.Cmd {
 		// On a UK keyboard AltGr+E types a plain "e"; kitty says AltGr is held.
 		name = map[rune]string{'e': "altgr+e", 'o': "ø"}[k.Code]
 	}
-	if k.Text == "þ" || m.altGr.down && k.Code == 'p' {
-		name = "altgr+p" // AltGr+P types þ on a UK keyboard
-	}
-	// Some keys count only when pressed twice in a row on the same row.
-	prev := m.treeArm
-	m.treeArm = ""
-	twice := func(key, path string) bool {
-		if prev == key+" "+path {
-			return true
-		}
-		m.treeArm = key + " " + path
-		return false
-	}
 	finding := t.query != ""
 	count := len(t.rows)
 	if finding {
@@ -283,11 +270,8 @@ func (m *Model) treeKey(k tea.Key) tea.Cmd {
 	case "end":
 		t.sel = max(count-1, 0)
 	case "enter", "right", "shift+right":
-		// Enter opens a file or opens / closes a folder. Right opens a file.
-		// On a folder, Right once opens it here in the file manager; Right
-		// twice opens it as a project, every file in it (and its folders) as
-		// tabs. Shift+Right does the same with only text that has something
-		// in it.
+		// Enter opens a file or opens / closes a folder. Right opens a file,
+		// or opens a folder here in the file manager.
 		words := name == "shift+right"
 		if finding {
 			if t.sel < len(t.found) {
@@ -300,11 +284,6 @@ func (m *Model) treeKey(k tea.Key) tea.Cmd {
 		}
 		n := t.rows[t.sel]
 		if n == t.top {
-			if p := m.project; p != nil && p.dir == n.path && name != "enter" {
-				m.say("This is project " + n.name + ". Left twice closes it.")
-				return nil
-			}
-			m.treeArm = prev
 			return m.treeKey(tea.Key{Code: tea.KeyLeft}) // the "up a folder" row
 		}
 		if n.dir && name == "enter" {
@@ -316,60 +295,21 @@ func (m *Model) treeKey(k tea.Key) tea.Cmd {
 			return nil
 		}
 		if n.dir {
-			pick := pickAll
-			if words {
-				pick = pickWords
-			}
-			if !twice(name, n.path) {
-				// Right once only opens the folder here in the file manager.
-				if !n.open {
-					n.open = true
-					if !n.loaded {
-						t.load(n)
-					}
-					t.flatten()
+			if !n.open {
+				n.open = true
+				if !n.loaded {
+					t.load(n)
 				}
-				key := "Right"
-				if words {
-					key = "Shift+Right"
-				}
-				if m.project != nil {
-					m.say("Opened " + n.name + " here. Project " + filepath.Base(m.project.dir) + " is open, so it cannot open as a project.")
-				} else {
-					m.say(key + " again opens " + n.name + " as a project, its files as tabs.")
-				}
-				return nil
-			}
-			if m.openProject(n.path, pick) {
-				m.closeTree()
+				t.flatten()
 			}
 			return nil
 		}
 		return m.treePick(n.path, words)
-	case "shift+enter", "ctrl+enter":
-		// Every text file in the chosen folder (or the chosen file's folder) as tabs.
-		if m.openProject(m.treeFolder(), pickText) {
-			m.closeTree()
-		}
-		return nil
 	case "left":
 		if finding {
 			return nil
 		}
 		n := t.rows[t.sel]
-		if p := m.project; p != nil && n.path == p.dir {
-			// Left twice on the project's folder closes the project.
-			if twice("left", n.path) {
-				m.closeProject()
-				return nil
-			}
-			if n.dir && n.open && n != t.top {
-				n.open = false
-				t.flatten()
-			}
-			m.say("Left again closes project " + n.name + " and its tabs.")
-			return nil
-		}
 		if n.dir && n.open && n != t.top {
 			n.open = false
 			t.flatten()
@@ -392,13 +332,13 @@ func (m *Model) treeKey(k tea.Key) tea.Cmd {
 		}
 	case "ctrl+s", "ß":
 		return m.save()
-	case "altgr+p", "alt+p":
+	case "alt+p":
 		if p := m.treeSelected(); p != "" {
 			if info, err := os.Stat(p); err == nil && !info.IsDir() {
 				p = filepath.Dir(p)
 			}
 			m.setRoot(p)
-			m.say("Project: " + shortPath(p))
+			m.say("The file manager starts at " + shortPath(p) + " now.")
 		}
 	case "alt+.":
 		t.showHidden = !t.showHidden
@@ -501,11 +441,11 @@ func (m *Model) treePick(path string, words bool) tea.Cmd {
 	return m.treeOpen(path)
 }
 
-// treeGo goes to a typed path: a folder becomes the project, a file opens.
+// treeGo goes to a typed path: a folder becomes the file manager's top, a file opens.
 func (m *Model) treeGo(p string) tea.Cmd {
 	if info, err := os.Stat(p); err == nil && info.IsDir() {
 		m.setRoot(p)
-		m.say("Project: " + shortPath(p))
+		m.say("The file manager starts at " + shortPath(p) + " now.")
 		return nil
 	}
 	return m.treeOpen(p)

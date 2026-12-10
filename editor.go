@@ -111,11 +111,6 @@ type Model struct {
 	showTree   bool
 	treeFocus  bool
 	treeTarget string
-	treeArm    string // "right <path>" or "left <path>": the first of two presses (project.go)
-
-	// the folder open as a project, and how to undo opening it (project.go)
-	project  *project
-	projUndo *projectUndo
 
 	picker *picker // the Alt+Shift+S list
 
@@ -562,9 +557,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if cmd, done := m.altAltKey(msg.Key()); done {
 			return cmd // Alt tapped twice, then B: brick mode (tabmode.go)
 		}
-		if m.undoProjectKey(keyName(msg.Key())) {
-			return nil // Left straight after opening a project undoes it (project.go)
-		}
 		if !m.eatEnterAt.IsZero() {
 			// Enter chose a tab: a second Enter straight after is not typed.
 			quick := time.Since(m.eatEnterAt) < tabTwice && keyName(msg.Key()) == "enter"
@@ -617,11 +609,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.designPlatesToggle() // the list of name plates (design_labels.go)
 				return tea.Batch(m.designFrameCmd(), m.designSaveCmd())
 			}
-			treeHas := m.treeFocus && m.showTree && m.tree != nil // there it makes the chosen folder the project (tree.go)
-			menuOpen := m.inManager() && m.mgr != nil && m.mgr.menu != nil
-			if !m.inDesign() && !treeHas && !menuOpen && m.learn == nil && m.prompt == pNone {
-				return m.openNewProject() // newproject.go
-			}
+			return nil // AltGr+P types nothing (it typed þ or p)
 		case "ł", "altgr+l":
 			if m.inDesign() && m.learn == nil && !m.help {
 				m.designLayoutKey() // in Design mode AltGr+L is the chosen shape's next layout

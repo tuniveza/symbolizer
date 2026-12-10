@@ -924,7 +924,8 @@ func TestOpenFolderAsTabs(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	press(m, "shift+enter") // on the top row: the project folder itself
+	m.openFolder(dir, pickText) // sy -t: the folder's text files as tabs
+	m.closeTree()
 	var names []string
 	for i := range m.tabs {
 		names = append(names, m.tabName(i))
@@ -941,39 +942,11 @@ func TestOpenFolderAsTabs(t *testing.T) {
 	if !strings.Contains(m.msg, "Opened 5 files") || !strings.Contains(m.msg, "Skipped 2") {
 		t.Fatalf("message = %q", m.msg)
 	}
-	// Again on a file inside sub: one project at a time, so nothing opens.
-	press(m, "alt+o")
-	m.tree.reveal(filepath.Join(dir, "sub", "deep.txt"))
-	press(m, "ctrl+enter")
-	if len(m.tabs) != 5 || !m.showTree || !strings.Contains(m.msg, "One at a time") {
-		t.Fatalf("second folder: %d tabs, tree %v, message %q", len(m.tabs), m.showTree, m.msg)
-	}
 	// A folder with nothing to open says so and leaves the tabs alone.
 	empty := filepath.Join(dir, "sub", "empty")
 	os.MkdirAll(empty, 0o755)
 	if m.openFolder(empty, pickText) || len(m.tabs) != 5 {
 		t.Fatal("an empty folder should open no tabs")
-	}
-}
-
-func TestAltGrPMakesProject(t *testing.T) {
-	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "sub"), 0o755)
-	m, err := NewModel(dir, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.tree.reveal(filepath.Join(dir, "sub"))
-	m.Update(tea.KeyPressMsg(tea.Key{Code: 'þ', Text: "þ"})) // AltGr+P on a UK keyboard
-	if m.tree.root != filepath.Join(dir, "sub") || m.tree.query != "" {
-		t.Fatalf("AltGr+P: project %s, find %q", m.tree.root, m.tree.query)
-	}
-	m.altGr.down = true // kitty says AltGr is held and sends a plain p
-	m.tree.reveal(filepath.Join(dir, "sub"))
-	press(m, "p")
-	m.altGr.down = false
-	if m.tree.query != "" {
-		t.Fatalf("AltGr held + p typed %q into find", m.tree.query)
 	}
 }
 

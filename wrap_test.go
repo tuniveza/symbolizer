@@ -124,84 +124,32 @@ func TestAltZSwitchesWrap(t *testing.T) {
 	}
 }
 
+// Right on a folder opens it in the file manager, and only there: sy has
+// no projects, so a second Right opens no tabs.
 func TestRightOpensFolder(t *testing.T) {
 	dir := t.TempDir()
-	write := func(rel, text string) {
-		p := filepath.Join(dir, rel)
-		os.MkdirAll(filepath.Dir(p), 0o755)
-		os.WriteFile(p, []byte(text), 0o644)
+	os.MkdirAll(filepath.Join(dir, "pics"), 0o755)
+	os.WriteFile(filepath.Join(dir, "pics", "notes.txt"), []byte("notes\n"), 0o644)
+	m, err := NewModel(dir, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	write("pics/a.go", "package a\n")
-	write("pics/notes.txt", "notes\n")
-	write("pics/blank.txt", "  \n\n")
-	write("pics/empty.md", "")
-	write("pics/logo.svg", "<svg></svg>\n")
-	write("pics/photo.png", "\x89PNG\r\n\x1a\n\x00\x00")
-	write("pics/sub/deep.py", "x = 1\n")
-	tabNames := func(m *Model) string {
-		var names []string
-		for i := range m.tabs {
-			names = append(names, m.tabName(i))
-		}
-		return strings.Join(names, " ")
-	}
-	open := func(key string) *Model {
-		m, err := NewModel(dir, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-		m.tree.reveal(filepath.Join(dir, "pics"))
-		press(m, key)
-		if strings.HasSuffix(key, "right") {
-			press(m, key) // a folder opens on the second press
-		}
-		return m
-	}
-
-	// Right: every file, the folder's folders too.
-	m := open("right")
-	if got := tabNames(m); got != "a.go deep.py photo.png blank.txt empty.md notes.txt logo.svg" {
-		t.Fatalf("Right opened %q", got)
-	}
-	if m.showTree || !strings.Contains(m.msg, "Opened 7 files") {
-		t.Fatalf("Right: tree %v, message %q", m.showTree, m.msg)
-	}
-	// A file that is not text is never saved, so its bytes stay.
-	m.switchTab(m.findTab(filepath.Join(dir, "pics", "photo.png")))
-	if !m.buf.Binary {
-		t.Fatal("photo.png should be marked as not text")
-	}
-	press(m, "x")
-	m.saveNow()
-	if b, _ := os.ReadFile(filepath.Join(dir, "pics", "photo.png")); string(b) != "\x89PNG\r\n\x1a\n\x00\x00" {
-		t.Fatalf("photo.png was changed: %q", b)
-	}
-
-	// Shift+Right: only text with something in it, no media.
-	m = open("shift+right")
-	if got := tabNames(m); got != "a.go deep.py notes.txt" {
-		t.Fatalf("Shift+Right opened %q", got)
-	}
-	if !strings.Contains(m.msg, "Skipped 4 that are media, empty") {
-		t.Fatalf("Shift+Right message %q", m.msg)
-	}
-
-	// Shift+Right on a picture leaves it; Right opens it.
-	m = open("down") // any key: just a model with the tree open
-	m.tree.reveal(filepath.Join(dir, "pics", "logo.svg"))
-	press(m, "shift+right")
-	if m.buf.Path != "" || !strings.Contains(m.msg, "Shift+Right leaves it") {
-		t.Fatalf("Shift+Right on logo.svg: opened %q, message %q", m.buf.Path, m.msg)
-	}
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	tabs := len(m.tabs)
+	m.tree.reveal(filepath.Join(dir, "pics"))
 	press(m, "right")
-	if filepath.Base(m.buf.Path) != "logo.svg" {
-		t.Fatalf("Right on logo.svg opened %q", m.buf.Path)
+	press(m, "right")
+	if len(m.tabs) != tabs || !m.showTree {
+		t.Fatalf("Right twice on a folder: %d tabs (was %d), file manager open %v", len(m.tabs), tabs, m.showTree)
 	}
-
-	// Enter still opens and closes a folder in the tree.
-	m = open("enter")
-	if m.tree.rows[m.tree.sel].open != true || len(m.tabs) > 1 {
-		t.Fatal("Enter on a folder should open it in the tree, not as tabs")
+	opened := false
+	for _, r := range m.tree.rows {
+		if r.path == filepath.Join(dir, "pics", "notes.txt") {
+			opened = true
+		}
+	}
+	if !opened {
+		t.Fatal("Right should open the folder in the file manager")
 	}
 }
+

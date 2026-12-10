@@ -1,13 +1,11 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -32,31 +30,20 @@ type mgAction struct {
 	next   int      // not 0: opens this step instead of running
 	after  int      // not 0: opens this step when it is done
 	head   bool     // a heading: never chosen
-	rel    string   // New project (AltGr+P): its path from ~/an, for names.tsv
-	named  string   // New project (AltGr+P): its icon and name, for names.tsv
 }
 
 // the steps of the list
 const (
-	mgStepList  = iota
-	mgStepLang  // New project: which language
-	mgStepName  // New project: its name
-	mgStepTidy  // Tidy: do it for real?
-	mgStepWhere // New project: which category it goes in
-	mgStepIcon  // New project (AltGr+P): its icon
+	mgStepList = iota
+	mgStepTidy // Tidy: do it for real?
 )
 
 type mgMenu struct {
-	step   int
-	items  []mgAction
-	sel    int
-	title  string // what it is for
-	about  string // a line under the title
-	lang   string // New project: the language chosen
-	name   string // New project: the name typed
-	catDir string // New project: where it goes
-	quick  bool   // New project from AltGr+P: name, icon, language, into ~/an/pj
-	icon   string // New project (AltGr+P): the icon chosen
+	step  int
+	items []mgAction
+	sel   int
+	title string // what it is for
+	about string // a line under the title
 }
 
 // mgDoneMsg comes when an action has finished and sy is back.
@@ -138,13 +125,8 @@ func (m *Model) mgActions() (items []mgAction, title, about string) {
 		}
 		items = append(items, mgAction{label: "Open in its editor", args: []string{"open", p}, dir: dir})
 	}
-	catDir := root
-	if s.data != nil && s.query == "" && s.cat < len(s.data.Cats) {
-		catDir = mgCatDir(root, s.data.Cats[s.cat].Key)
-	}
 	items = append(items,
 		mgAction{label: "For all of " + shortPath(root), head: true},
-		mgAction{label: "New project…", dir: catDir, next: mgStepWhere},
 		mgAction{label: "Find folders without make.sh", args: []string{"scan"}, dir: root},
 		mgAction{label: "Adopt them all (give each a make.sh)", args: []string{"adopt"}, dir: root, rescan: true},
 		mgAction{label: "Check all builds", args: []string{"check"}, dir: root},
@@ -203,58 +185,13 @@ func (mn *mgMenu) jump(t string) {
 	}
 }
 
-// mgLangs lists the languages `manager langs` knows ("  c   about" lines),
-// or the template folders if that does not answer. A var, so tests can
-// change it.
-var mgLangs = func() []string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	var out []string
-	if b, err := exec.CommandContext(ctx, mgManagerBin(), "langs").Output(); err == nil {
-		for _, l := range strings.Split(string(b), "\n") {
-			if f := strings.Fields(l); len(f) > 0 {
-				out = append(out, f[0])
-			}
-		}
-	}
-	if len(out) == 0 {
-		es, _ := os.ReadDir(filepath.Join(mgManagerDir(), "templates"))
-		for _, e := range es {
-			if e.IsDir() {
-				out = append(out, e.Name())
-			}
-		}
-	}
-	return out
-}
-
 // mgMenuKey is a key while the list is open.
 func (m *Model) mgMenuKey(k tea.Key) tea.Cmd {
 	mn := m.mgr.menu
 	name := keyName(k)
 	switch name {
 	case "esc", "alt+a":
-		if mn.quick { // AltGr+P: name ← icon ← language
-			switch mn.step {
-			case mgStepLang:
-				mgIconMenu(mn)
-			case mgStepIcon:
-				mn.step = mgStepName
-			default:
-				m.mgr.menu = nil
-			}
-			return nil
-		}
-		switch mn.step {
-		case mgStepWhere:
-			m.mgOpenMenu()
-		case mgStepLang:
-			m.mgOpenWhere(mn.catDir)
-		case mgStepName:
-			mn.step, mn.name = mgStepLang, ""
-		default:
-			m.mgr.menu = nil
-		}
+		m.mgr.menu = nil
 		return nil
 	case "up":
 		mn.move(-1)
@@ -272,123 +209,31 @@ func (m *Model) mgMenuKey(k tea.Key) tea.Cmd {
 		mn.move(8)
 	case "enter":
 		return m.mgMenuChoose()
-	case "backspace":
-		if r := []rune(mn.name); mn.step == mgStepName && len(r) > 0 {
-			mn.name = string(r[:len(r)-1])
-		}
 	default:
 		t := k.Text
 		if t == "" || k.Mod.Contains(tea.ModCtrl) || k.Mod.Contains(tea.ModAlt) {
 			return nil
 		}
-		if mn.step == mgStepName {
-			if !strings.ContainsAny(t, "/\\") && !(mn.name == "" && t == ".") {
-				mn.name += t
-			}
-		} else if mn.step == mgStepIcon && mgIsIcon(t) {
-			mn.icon = t // an emoji of their own
-			m.mgLangMenu(mn)
-		} else {
-			mn.jump(t)
-		}
+		mn.jump(t)
 	}
 	return nil
 }
-
-// mgNewName makes a typed name fit for a folder: spaces become -.
-func mgNewName(s string) string { return strings.Join(strings.Fields(s), "-") }
 
 // mgMenuChoose is Enter in the list.
 func (m *Model) mgMenuChoose() tea.Cmd {
 	s := m.mgr
 	mn := s.menu
-	switch mn.step {
-	case mgStepName:
-		name := mgNewName(mn.name)
-		if name == "" {
-			m.sayErr("Type a name first.")
-			return nil
-		}
-		if fileExists(filepath.Join(mn.catDir, name)) {
-			m.sayErr("There is already a " + name + " in " + shortPath(mn.catDir) + ".")
-			return nil
-		}
-		if mn.quick {
-			mgIconMenu(mn)
-			return nil
-		}
-		s.menu = nil
-		return m.mgRun(mgAction{label: "New " + mn.lang + " project", args: []string{"new", mn.lang, name, mn.catDir}, dir: mn.catDir, rescan: true})
-	}
 	if mn.sel < 0 || mn.sel >= len(mn.items) || mn.items[mn.sel].head {
 		return nil
 	}
 	a := mn.items[mn.sel]
 	switch {
-	case mn.step == mgStepIcon:
-		mn.icon = strings.Fields(a.label)[0]
-		m.mgLangMenu(mn)
-		return nil
-	case mn.step == mgStepLang && mn.quick:
-		folder := mgNewName(mn.name)
-		rel, _ := filepath.Rel(mgRoot(), filepath.Join(mn.catDir, folder))
-		named := strings.TrimSpace(mn.icon + " " + strings.Join(strings.Fields(mn.name), " "))
-		s.menu = nil
-		return m.mgRun(mgAction{label: "New " + a.label + " project", args: []string{"new", a.label, folder, mn.catDir},
-			dir: mn.catDir, rescan: true, rel: filepath.ToSlash(rel), named: named})
-	case mn.step == mgStepLang:
-		mn.lang, mn.step, mn.name = a.label, mgStepName, ""
-		return nil
-	case a.next == mgStepWhere:
-		m.mgOpenWhere(a.dir)
-		return nil
-	case mn.step == mgStepWhere:
-		langs := mgLangs()
-		if len(langs) == 0 {
-			m.sayErr("No languages: " + shortPath(mgManagerBin()) + " langs gave none.")
-			return nil
-		}
-		var items []mgAction
-		for _, l := range langs {
-			items = append(items, mgAction{label: l})
-		}
-		s.menu = &mgMenu{step: mgStepLang, items: items, title: "New project", about: "in " + shortPath(a.dir), catDir: a.dir}
-		return nil
 	case a.args == nil: // No, on the Tidy question
 		s.menu = nil
 		return nil
 	}
 	s.menu = nil
 	return m.mgRun(a)
-}
-
-// mgOpenWhere asks which category a new project goes in: every category
-// that is a real folder of your own, on the one that holds dir (the chosen
-// category), or on the first one when dir is none of them (a search was on).
-func (m *Model) mgOpenWhere(dir string) {
-	s := m.mgr
-	root := mgRoot()
-	var items []mgAction
-	sel := 0
-	if s.data != nil {
-		for _, c := range s.data.Cats {
-			if c.Key == "" || c.Key == "?" || c.Key == "!" || mgOutsideKey(c.Key) {
-				continue
-			}
-			d := mgCatDir(root, c.Key)
-			if d == root { // not a folder
-				continue
-			}
-			if d == dir {
-				sel = len(items)
-			}
-			items = append(items, mgAction{label: c.Name + "  (" + shortPath(d) + ")", dir: d})
-		}
-	}
-	if len(items) == 0 {
-		items = append(items, mgAction{label: shortPath(root), dir: root})
-	}
-	s.menu = &mgMenu{step: mgStepWhere, items: items, sel: sel, title: "New project", about: "choose where it goes"}
 }
 
 // mgRowAction is F6 / F7: run or build the chosen row's project at once.
@@ -477,14 +322,6 @@ func (m *Model) mgDone(msg mgDoneMsg) tea.Cmd {
 	if m.mgr == nil {
 		return nil
 	}
-	if a.rel != "" && msg.err == nil && fileExists(filepath.Join(mgRoot(), a.rel)) {
-		if err := mgAddName(filepath.Join(mgManagerDir(), "names.tsv"), a.rel, a.named); err != nil {
-			m.sayErr("Made " + a.named + ", but its name and icon could not be saved in names.tsv: " + err.Error())
-		} else {
-			m.say("Made " + a.named + " in " + shortPath(filepath.Join(mgRoot(), a.rel)) + ". It is in the Manager under Projects.")
-		}
-		m.mgr.pick = a.rel
-	}
 	if a.after == mgStepTidy && msg.err == nil {
 		m.mgr.menu = &mgMenu{step: mgStepTidy, title: "Tidy", about: "That was only the list. Nothing is changed yet.", items: []mgAction{
 			{label: "Yes: tidy for real", args: []string{"tidy"}, dir: a.dir, rescan: true},
@@ -516,40 +353,10 @@ func (m *Model) mgMenuLines(h int) []string {
 	out = append(out, mgPad("", w, bg))
 	hint := "↑↓ choose · Enter do it · Esc close"
 	switch mn.step {
-	case mgStepWhere:
-		line(seg{text: "Which category does it go in?", fg: cStatusText, bg: bg, w: in})
-		hint = "↑↓ choose · Enter next · Esc back"
-	case mgStepIcon:
-		line(seg{text: "An icon for " + strings.TrimSpace(mn.name) + "?", fg: cStatusText, bg: bg, w: in})
-		hint = "↑↓ choose · or type any emoji · Enter next · Esc back"
-	case mgStepLang:
-		line(seg{text: "Which language?", fg: cStatusText, bg: bg, w: in})
-		hint = "↑↓ choose · Enter next · Esc back"
-		if mn.quick {
-			line(seg{text: mn.icon + "  " + strings.TrimSpace(mn.name), fg: cEmber, bg: bg, bold: true, w: in})
-			hint = "↑↓ choose · Enter make it · Esc back"
-		}
-	case mgStepName:
-		ask := mn.lang + " project. Its name:"
-		if mn.quick {
-			ask = "Its name:"
-		}
-		line(seg{text: ask, fg: cStatusText, bg: bg, w: in})
-		line(seg{text: "› " + mn.name + "▏", fg: cEmber, bg: bg, bold: true, w: in})
-		where := "…"
-		if n := mgNewName(mn.name); n != "" {
-			where = shortPath(filepath.Join(mn.catDir, n))
-		}
-		out = append(out, mgPad("", w, bg))
-		line(seg{text: "It goes in " + where, fg: cDim, bg: bg, w: in})
-		hint = "type the name · Enter make it · Esc back"
-		if mn.quick {
-			hint = "type the name · Enter next · Esc close"
-		}
 	case mgStepTidy:
 		hint = "↑↓ choose · Enter · Esc no"
 	}
-	if mn.step != mgStepName {
+	{
 		room := max(h-len(out)-4, 3)
 		top := 0
 		if len(mn.items) > room {

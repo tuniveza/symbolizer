@@ -518,3 +518,8 @@ func rescue(b *Buffer) string {
 	}
 	return path
 }
+
+// inFolder says whether path is dir or inside it.
+func inFolder(dir, path string) bool {
+	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
+}

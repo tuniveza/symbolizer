@@ -37,7 +37,7 @@ Needs **Go 1.27**. Best in **[kitty](https://sw.kovidgoyal.net/kitty/)** with a 
 
 ```text
 sy                 carry on where you left off
-sy notes.txt       open a file          sy ~/web     open a folder as a project
+sy notes.txt       open a file          sy ~/web     open the file manager on a folder
 sy diary           Diary                sy manager   Manager
 sy brick           Brick                sy design    Design
 ```
