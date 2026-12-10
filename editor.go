@@ -119,6 +119,12 @@ type Model struct {
 
 	picker *picker // the Alt+Shift+S list
 
+	// the AltGr+S box (sessionbox.go) and the panels (panes.go)
+	sessionOpen bool
+	sessionSel  int
+	panes       *paneSet
+	paneDraw    *rect // the panel being drawn now
+
 	// tab switch mode (tabmode.go)
 	tabMode     bool
 	tabModeFrom int
@@ -196,7 +202,7 @@ func NewModel(path string, line int) (*Model, error) {
 	m.input = newInput()
 	m.startDir, _ = os.Getwd()
 	m.emblem = newEmblem()
-	runDir = ""     // each run of sy is a session of its own (sessions.go)
+	runDir = ""     // the session is chosen by startSession (workspace.go)
 	startSessions() // older sessions into folders; leftovers tidied (sessiontidy.go)
 	buf := newDraft()
 	switch {
@@ -209,7 +215,7 @@ func NewModel(path string, line int) (*Model, error) {
 		case err == nil && info.IsDir():
 			m.setRoot(abs)
 			m.showTree, m.treeFocus = true, true
-			m.say("Project " + filepath.Base(abs) + ". Choose a file on the left, or type to find one.")
+			m.say("Folder " + filepath.Base(abs) + ". Choose a file on the left, or type to find one.")
 		case err == nil:
 			buf = NewBuffer()
 			if err := buf.Load(abs); err != nil {
@@ -288,7 +294,15 @@ func (m *Model) Init() tea.Cmd {
 
 func (m *Model) say(s string)    { m.msg, m.msgErr = s, false }
 func (m *Model) sayErr(s string) { m.msg, m.msgErr = s, true }
-func (m *Model) textHeight() int { // top panel, tab bar, info line, status bar, message line (and brick's panel)
+func (m *Model) textHeight() int {
+	if r, ok := m.textRect(); ok {
+		return r.h // the panel with the keys, or the one being drawn (panes.go)
+	}
+	return m.baseTextHeight()
+}
+
+// baseTextHeight is the whole text area's height, all panels together.
+func (m *Model) baseTextHeight() int { // top panel, tab bar, info line, status bar, message line (and brick's panel)
 	if m.inBrick() {
 		return max(m.height-5-brPanelH, 1)
 	}
@@ -450,6 +464,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case highlightMsg:
 		m.hl.Finish(msg)
 		return nil
+	case paneTick:
+		return m.paneTicked() // a panel mode left alone ends (panes.go)
 	case saveTick:
 		return m.startSave()
 	case diskTick:
@@ -597,6 +613,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.themeOpen = false
 			return m.openModes()
 		}
+		if cmd, done := m.sessionKey(msg.Key()); done {
+			return cmd // AltGr+S: the session box, and its keys (sessionbox.go)
+		}
+		if cmd, done := m.paneKey(msg.Key()); done {
+			return cmd // AltGr+P: panels (panes.go)
+		}
 		if k := msg.Key(); m.mode == 0 && !m.help && m.learn == nil && m.prompt == pNone && m.picker == nil && !m.themeOpen && !m.modesOpen &&
 			!(m.treeFocus && m.showTree && m.tree != nil) && (k.Text == "¶" || m.altGr.down && k.Code == 'r' && k.Mod == 0) {
 			return m.readPanelKey() // AltGr+R: the reader beside the code (read_panel.go)
@@ -617,9 +639,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.designPlatesToggle() // the list of name plates (design_labels.go)
 				return tea.Batch(m.designFrameCmd(), m.designSaveCmd())
 			}
-			treeHas := m.treeFocus && m.showTree && m.tree != nil // there it makes the chosen folder the project (tree.go)
+			// In Text mode AltGr+P is panels (panes.go, above); the file manager keeps its own.
+			treeHas := m.treeFocus && m.showTree && m.tree != nil
 			menuOpen := m.inManager() && m.mgr != nil && m.mgr.menu != nil
-			if !m.inDesign() && !treeHas && !menuOpen && m.learn == nil && m.prompt == pNone {
+			if m.mode != 0 && !m.inDesign() && !treeHas && !menuOpen && m.learn == nil && m.prompt == pNone {
 				return m.openNewProject() // newproject.go
 			}
 		case "ł", "altgr+l":
@@ -742,6 +765,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.mode == 0 && m.read != nil && m.read.panel && m.read.focus && msg.Mouse().Y >= textTop {
 			m.read.focus = false // a click in the code takes the keys back from the reader
+		}
+		if !m.help && m.prompt == pNone && m.picker == nil && !m.sessionOpen && !m.modesOpen && !m.themeOpen &&
+			!(m.showTree && m.tree != nil) && m.paneClick(msg.Mouse().X, msg.Mouse().Y) {
+			return nil // a panel's header: the click gives it the keys (panes.go)
 		}
 		return m.mouseClick(msg.Mouse())
 	case tea.MouseMotionMsg:
@@ -2023,10 +2050,11 @@ func xToColAt(l []rune, from, x, want int) int {
 // ---- mouse ------------------------------------------------------------------------------
 
 func (m *Model) mouseToPos(x, y int) (Pos, bool) {
-	if y < textTop || y >= textTop+m.textHeight() {
+	top := m.textY()
+	if y < top || y >= top+m.textHeight() {
 		return Pos{}, false
 	}
-	v := m.screenRows()[y-textTop]
+	v := m.screenRows()[y-top]
 	r := v.r
 	if r >= len(m.buf.Lines) {
 		return m.endOfFile(), true
@@ -2108,14 +2136,14 @@ func (m *Model) mouseDrag(ms tea.Mouse) tea.Cmd {
 	if !m.dragging {
 		return nil
 	}
-	y := ms.Y
-	if y < textTop {
+	y, top := ms.Y, m.textY()
+	if y < top {
 		m.scrollRows(-1)
-		y = textTop
+		y = top
 	}
-	if y >= textTop+m.textHeight() {
+	if y >= top+m.textHeight() {
 		m.scrollRows(1)
-		y = textTop + m.textHeight() - 1
+		y = top + m.textHeight() - 1
 	}
 	if p, ok := m.mouseToPos(ms.X, y); ok {
 		m.buf.Cursor = p

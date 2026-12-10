@@ -282,10 +282,10 @@ func (m *Model) overlaySuggest(screen string) string {
 	x := c.X - (colToX(l, m.buf.Cursor.Col) - colToX(l, s.start)) - 1
 	x = max(0, min(x, m.width-bw))
 	y := c.Y + 1
-	if y+bh > textTop+m.textHeight() {
+	if y+bh > m.textY()+m.textHeight() {
 		y = c.Y - bh
 	}
-	if y < textTop {
+	if y < m.textY() {
 		return screen
 	}
 	return lipgloss.NewCompositor(

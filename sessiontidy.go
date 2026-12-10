@@ -63,6 +63,9 @@ func worthKeeping(dir string) bool {
 	}
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
+		if e.Name() == sessionStateName || e.Name() == sessionLockName {
+			continue // what the session had open, and which sy has it (workspace.go)
+		}
 		info, err := os.Stat(p)
 		if err != nil {
 			continue // a broken link
@@ -90,7 +93,17 @@ func tidySession(dir string) string {
 	if dir == "" || !fileExists(dir) || worthKeeping(dir) {
 		return ""
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) == 0 {
+	empty := true
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if e.Name() != sessionStateName && e.Name() != sessionLockName {
+			empty = false // only the session's own notes (workspace.go) do not count
+		}
+	}
+	if empty {
+		for _, e := range entries {
+			os.Remove(filepath.Join(dir, e.Name()))
+		}
 		os.Remove(dir)
 		return "removed"
 	}
@@ -175,11 +188,12 @@ func startSessions() {
 			os.WriteFile(lastOpenPath(), []byte(text), 0o644)
 		}
 	}
-	// only folders untouched for a day: another sy may be using a newer one right now
+	// Open sessions stay (workspace.go). Of the rest, only folders untouched
+	// for a day: another sy may be using a newer one right now.
 	entries, _ = os.ReadDir(dir)
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && e.IsDir() && strings.HasPrefix(e.Name(), "session-") &&
-			time.Since(info.ModTime()) > 24*time.Hour {
+			!sessionIsOpen(filepath.Join(dir, e.Name())) && time.Since(info.ModTime()) > 24*time.Hour {
 			tidySession(filepath.Join(dir, e.Name()))
 		}
 	}

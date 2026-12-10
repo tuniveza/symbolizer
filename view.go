@@ -123,6 +123,8 @@ func (m *Model) View() tea.View {
 		var rows []string
 		if m.inBrick() && m.brick != nil && m.brick.bd.on {
 			rows = m.builderRows(m.textHeight()) // the program as blocks (brick_builder.go)
+		} else if m.panesOn() {
+			rows = m.withReadPanel(m.paneRows()) // the panels (panes.go)
 		} else {
 			var text strings.Builder
 			m.drawText(&text)
@@ -157,6 +159,9 @@ func (m *Model) View() tea.View {
 	}
 	if m.themeOpen {
 		content = m.overlay(content, m.themesBox())
+	}
+	if m.sessionOpen {
+		content = m.overlay(content, m.sessionBox()) // AltGr+S (sessionbox.go)
 	}
 	if m.learn != nil {
 		content = m.overlay(content, m.learnBox()) // learn.go
@@ -207,9 +212,10 @@ func (m *Model) cursor() *tea.Cursor {
 	b := m.buf
 	cur := m.rowAt(b.Cursor.Row, b.Cursor.Col)
 	y := -1
+	top := m.textY()
 	for i, v := range m.screenRows() {
 		if v == cur {
-			y = i + textTop
+			y = i + top
 			break
 		}
 	}
@@ -220,7 +226,7 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.wrap {
 		x = min(x, start+m.textWidth()-1) // on spaces hanging past the edge
 	}
-	if y < textTop || y >= textTop+m.textHeight() || x < start || x >= start+m.textWidth() {
+	if y < top || y >= top+m.textHeight() || x < start || x >= start+m.textWidth() {
 		return nil
 	}
 	c := tea.NewCursor(x, y)

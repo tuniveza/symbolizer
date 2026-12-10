@@ -9,18 +9,26 @@ import (
 	"time"
 )
 
-// What was open when Symbolizer last closed, so plain `sy` opens it all
-// again: the project folder (with the file manager, if it was showing),
-// every file tab at its place, and the file that was on screen. It lives in
-// ~/.local/share/symbolizer/last-open:
+// What a session has open, so it opens again just as it was (workspace.go):
+// the session's folder (with the file manager, if it was showing), every
+// file tab at its place, the file that was on screen and the panels. It
+// lives in the session's folder, as session.state:
 //
-//	project /home/me/web
-//	opened /home/me/web/site              (the folder open as a project, project.go)
+//	project /home/me/web                  (where the file manager is)
+//	opened /home/me/web/site              (the session's folder, project.go)
 //	tree                                  (the file manager was showing)
 //	file 12 4 0 /home/me/web/index.html   (row, column, top row, path)
 //	current /home/me/web/index.html
+//	panes v50(t0,h40(t1,t2)) 1            (the panels, and which has the keys: panes.go)
 
-func lastOpenPath() string { return filepath.Join(filepath.Dir(sessionDir()), "last-open") }
+func lastOpenPath() string {
+	if runDir == "" {
+		if _, err := makeSession(); err != nil {
+			return filepath.Join(filepath.Dir(sessionDir()), "last-open")
+		}
+	}
+	return sessionStatePath(runDir)
+}
 
 // lastOpenText is what is open now, as the file says it; files is the
 // same without the places, to tell a new file from a cursor that moved.
@@ -49,6 +57,10 @@ func (m *Model) lastOpenText() (text, files string) {
 		sb.WriteString("current " + m.buf.Path + "\n")
 		fb.WriteString(m.buf.Path + "\n")
 	}
+	if p := m.panesText(); p != "" {
+		sb.WriteString("panes " + p + "\n")
+		fb.WriteString("panes " + p + "\n")
+	}
 	return sb.String(), fb.String()
 }
 
@@ -57,7 +69,7 @@ func (m *Model) lastOpenText() (text, files string) {
 // switching files is written at once; a cursor that only moved, at most
 // every two seconds.
 func (m *Model) noteLastOpen() {
-	if len(m.tabs) == 0 {
+	if len(m.tabs) == 0 || runDir == "" {
 		return
 	}
 	text, files := m.lastOpenText()
@@ -78,10 +90,9 @@ func (m *Model) writeLastOpen(text, files string) {
 	m.lastOpen.text, m.lastOpen.files, m.lastOpen.at = text, files, time.Now()
 }
 
-// reopenLast opens again what was open when sy last closed. Files that are
-// gone, and sessions that have been concluded, are left out. A project
-// opens again even with no files. It says whether anything opened; if
-// nothing did, sy starts as it always has.
+// reopenLast opens this session again as it was left. Files that are gone
+// are left out. Its folder opens again even with no files. It says whether
+// anything opened; if nothing did, the session starts empty.
 func (m *Model) reopenLast() bool {
 	data, err := os.ReadFile(lastOpenPath())
 	if err != nil {
@@ -93,8 +104,7 @@ func (m *Model) reopenLast() bool {
 		path string
 	}
 	var files []entry
-	project, opened, current, tree := "", "", "", false
-	live, _ := currentSession()
+	project, opened, current, panes, tree := "", "", "", "", false
 	for _, line := range strings.Split(string(data), "\n") {
 		key, rest, _ := strings.Cut(line, " ")
 		switch key {
@@ -106,9 +116,11 @@ func (m *Model) reopenLast() bool {
 			current = rest
 		case "tree":
 			tree = true
+		case "panes":
+			panes = rest
 		case "file":
 			f := strings.SplitN(rest, " ", 4)
-			if len(f) < 4 || !fileExists(f[3]) || isSession(f[3]) && f[3] != live.Path {
+			if len(f) < 4 || !fileExists(f[3]) {
 				continue
 			}
 			row, _ := strconv.Atoi(f[0])
@@ -131,8 +143,8 @@ func (m *Model) reopenLast() bool {
 	if len(files) == 0 {
 		// Only the project was open: show it the way `sy FOLDER` does.
 		m.showTree, m.treeFocus = true, true
-		m.say("Opened again what was open last time: project " + filepath.Base(project) +
-			". Choose a file on the left, or type to find one. sy --new starts fresh.")
+		m.say("Session " + sessionName(runDir) + ", as you left it: folder " + filepath.Base(project) +
+			". Choose a file on the left, or type to find one.")
 		return true
 	}
 	first := m.buf // today's session, or a blank one: it goes unless it was open last time
@@ -161,13 +173,15 @@ func (m *Model) reopenLast() bool {
 	if hasProject && tree {
 		m.showTree = true
 	}
-	msg := fmt.Sprintf("Opened again what was open last time: %d files.", len(m.tabs))
+	var paths []string
+	for _, f := range files {
+		paths = append(paths, f.path)
+	}
+	m.panesFromText(panes, paths)
+	msg := fmt.Sprintf("Session %s, as you left it: %d files.", sessionName(runDir), len(m.tabs))
 	if len(m.tabs) == 1 {
-		msg = "Opened again what was open last time: " + m.tabName(m.cur) + "."
+		msg = "Session " + sessionName(runDir) + ", as you left it: " + m.tabName(m.cur) + "."
 	}
-	if m.tree != nil {
-		msg += " Project " + filepath.Base(m.tree.root) + "."
-	}
-	m.say(msg + " sy --new starts fresh.")
+	m.say(msg + " AltGr+S shows the session.")
 	return true
 }

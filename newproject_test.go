@@ -23,7 +23,7 @@ func TestAltGrPNewProject(t *testing.T) {
 	mgLangs = func() []string { return []string{"c", "go", "web"} }
 	t.Cleanup(func() { mgLangs = oldLangs })
 
-	m.mode = 0          // Text mode
+	m.mode = diaryMode  // any mode but Text (there AltGr+P is panels) and Design
 	m.altGr.down = true // kitty says AltGr is held and sends a plain p
 	press(m, "p")
 	m.altGr.down = false
@@ -87,7 +87,7 @@ func TestAltGrPOwnEmoji(t *testing.T) {
 	oldLangs := mgLangs
 	mgLangs = func() []string { return []string{"go"} }
 	t.Cleanup(func() { mgLangs = oldLangs })
-	m.mode = 0
+	m.mode = diaryMode
 	m.Update(tea.KeyPressMsg(tea.Key{Code: 'þ', Text: "þ"})) // AltGr+P on a UK keyboard
 	typeStr(m, "Duck")
 	press(m, "enter")
@@ -105,7 +105,7 @@ func TestAltGrPOwnEmoji(t *testing.T) {
 func TestAltGrPNameTaken(t *testing.T) {
 	m, root, _ := mgActionsTest(t)
 	os.MkdirAll(filepath.Join(root, "pj", "Duck"), 0o755)
-	m.mode = 0
+	m.mode = diaryMode
 	m.Update(tea.KeyPressMsg(tea.Key{Code: 'þ', Text: "þ"}))
 	typeStr(m, "Duck")
 	press(m, "enter")

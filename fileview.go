@@ -14,7 +14,12 @@ import (
 
 // treeWidth was the side panel's width; the file manager floats now, so
 // the text always has the whole width.
-func (m *Model) treeWidth() int { return 0 }
+func (m *Model) treeWidth() int {
+	if r, ok := m.textRect(); ok {
+		return r.x // the left edge of a panel (panes.go)
+	}
+	return 0
+}
 
 // fileIcon gives a file (or folder) its icon and colour. The icons come from
 // the Nerd Font symbols kitty carries; elsewhere plain marks are used.
@@ -165,7 +170,7 @@ func (m *Model) fileManagerBox() string {
 				up := icon("", "‹")
 				s = on(cDim, rowBG).Render(" " + up + "  up a folder")
 				if p := m.project; p != nil && p.dir == nd.path {
-					s = on(cAccent, rowBG).Render(" " + up + "  project " + nd.name + " · Left twice closes it")
+					s = on(cAccent, rowBG).Render(" " + up + "  session folder " + nd.name + " · AltGr+S, Q closes the session")
 				}
 				if len(t.rows) == 1 {
 					s = on(cDim, rowBG).Render(" (empty folder)")
@@ -207,7 +212,7 @@ func (m *Model) fileName(name, path, cur string, openTabs map[string]bool, back 
 	}
 	mark := ""
 	if p := m.project; dir && p != nil && p.dir == path {
-		mark = lipgloss.NewStyle().Background(hex(back)).Foreground(hex(cAccent)).Render("  ◆ project")
+		mark = lipgloss.NewStyle().Background(hex(back)).Foreground(hex(cAccent)).Render("  ◆ session folder")
 	} else if path == cur {
 		mark = lipgloss.NewStyle().Background(hex(back)).Foreground(hex(cAccent)).Render("  ◆")
 	} else if openTabs[path] {

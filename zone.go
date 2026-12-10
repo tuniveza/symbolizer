@@ -22,6 +22,9 @@ const (
 // zone gives the margins either side of the text, and the text's width.
 func (m *Model) zone() (left, text, right int) {
 	avail := m.width - m.treeWidth() - m.readPanelW() // the reader panel takes the right (read_panel.go)
+	if r, ok := m.textRect(); ok {
+		avail = r.w // a panel (panes.go)
+	}
 	gw := m.gutterWidth()
 	want := m.zoneWidth
 	if want <= 0 {
@@ -109,7 +112,7 @@ func (m *Model) withMargins(rows []string) []string {
 // the press was somewhere else.
 func (m *Model) marginPress(x, y int) bool {
 	lx, rx, ok := m.marginHandles()
-	if !ok || y < textTop || y >= textTop+m.textHeight() {
+	if !ok || y < m.textY() || y >= m.textY()+m.textHeight() {
 		return false
 	}
 	switch {

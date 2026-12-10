@@ -1,7 +1,7 @@
 // Symbolizer: a text editor for any terminal, in the Emberistal theme.
 //
-//	sy                 open again what was open when sy last closed
-//	sy --new           start with a new session (a folder of its own) instead
+//	sy                 go on with the session used last (sessions stay open)
+//	sy --new           start a new session instead (the others stay open)
 //	sy notes.txt       open (or create) notes.txt
 //	sy notes.txt +42   open notes.txt at line 42
 //	sy -t FOLDER       open the text files in a folder and its folders as tabs
@@ -12,7 +12,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -33,8 +32,8 @@ func main() {
 		switch {
 		case a == "-h" || a == "--help":
 			fmt.Println("Symbolizer " + version + ", a text editor in the Emberistal theme.\n\n" +
-				"  sy                 open again what was open when sy last closed\n" +
-				"  sy --new           Text mode: a new session, in a folder of its own (a draft with no name)\n" +
+				"  sy                 go on with the session used last: sessions stay open until AltGr+S, Q\n" +
+				"  sy --new           a new session (the others stay open; AltGr+S lists them)\n" +
 				"  sy design          Design mode   (zsh: de)\n" +
 				"  sy slide           Slides mode   (zsh: sli)\n" +
 				"  sy diary           Diary mode    (zsh: syd, di)\n" +
@@ -42,8 +41,8 @@ func main() {
 				"  sy draw           Draw mode     (zsh: dr)\n" +
 				"  sy manager         Manager mode: all of ~/an at a glance (zsh: ma)\n" +
 				"  sy brick [FILE]    Brick mode: write programs in plain English, brick builds them (brick gui opens it too)\n" +
-				"  sy FILE            open (or create) FILE\n" +
-				"  sy FOLDER          open FOLDER as a project, with the file manager\n" +
+				"  sy FILE            open (or create) FILE in the session used last\n" +
+				"  sy FOLDER          go on with FOLDER's session, or start one for it\n" +
 				"  sy -t [FOLDER]     open the text files in FOLDER (or here), subfolders too, as tabs\n" +
 				"  sy FILE +LINE      open FILE at line LINE\n" +
 				"  sy --keys          check which keys reach Symbolizer\n" +
@@ -77,11 +76,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "sy: "+err.Error())
 		os.Exit(1)
 	}
+	m.startSession(path, line, fresh) // sessions stay open until AltGr+S, Q closes them (workspace.go)
 	if tabs && m.tree != nil && m.openProject(m.tree.root, pickText) {
 		m.closeTree()
-	}
-	if path == "" && startMode == 0 && !fresh {
-		m.reopenLast()
 	}
 	if startMode != 0 {
 		m.mode = startMode
@@ -109,10 +106,9 @@ func main() {
 	brPreviewQuit()    // and brick's live window (brick_builder.go)
 	runQuit()          // and a program run with F5 (run_window.go)
 	codexShadeDrop()   // the desktop shader may cover it again (codex_shade.go)
-	for _, t := range m.tabs {
-		if t.buf.Draft && fileExists(t.buf.Path) {
-			fmt.Println("Session kept: " + shortPath(filepath.Dir(t.buf.Path)) + "   (Alt+Shift+S lists all sessions)")
-		}
+	releaseSession()
+	if runDir != "" {
+		fmt.Println("Session " + sessionName(runDir) + " stays open: sy opens it again. (AltGr+S, then Q closes it.)")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "sy: "+err.Error())

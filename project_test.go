@@ -72,109 +72,51 @@ func TestProjectRightTwiceLeftUndo(t *testing.T) {
 		t.Fatal("the undo should be gone after one key")
 	}
 
-	// One project at a time: Right on another folder says so and opens nothing.
+	// Left on the session folder's top row says how the session closes; nothing closes.
 	press(m, "alt+o")
 	press(m, "home")
-	press(m, "left") // top row: the project itself
-	if m.project == nil || !strings.Contains(m.msg, "Left again closes project one") {
-		t.Fatalf("Left once on the project: message %q", m.msg)
+	press(m, "left")
+	if m.project == nil || !strings.Contains(m.msg, "AltGr+S, then Q closes the session") {
+		t.Fatalf("Left on the session folder: message %q", m.msg)
 	}
-	if screen := ansi.Strip(m.View().Content); !strings.Contains(screen, "project one") {
-		t.Fatalf("the top row should say it is the project:\n%s", screen)
+	if screen := ansi.Strip(m.View().Content); !strings.Contains(screen, "session folder one") {
+		t.Fatalf("the top row should say it is the session folder:\n%s", screen)
 	}
 	press(m, "esc")
+
+	// Another folder, with this session's folder open: it gets a new session.
+	first := runDir
 	press(m, "alt+o")
-	m.setRoot(dir) // look at the folder above, with the project still open
+	m.setRoot(dir)
 	m.tree.reveal(filepath.Join(dir, "two"))
 	press(m, "right")
-	if row := m.tree.rows[m.tree.sel]; !row.open || !strings.Contains(m.msg, "cannot open as a project") {
-		t.Fatalf("Right once with a project open: folder open %v, message %q", row.open, m.msg)
+	if row := m.tree.rows[m.tree.sel]; !row.open || !strings.Contains(m.msg, "in a new session") {
+		t.Fatalf("Right once with a folder open: folder open %v, message %q", row.open, m.msg)
 	}
 	press(m, "right")
-	if len(m.tabs) != 3 || !strings.Contains(m.msg, "One at a time") {
-		t.Fatalf("a second project: %d tabs, message %q", len(m.tabs), m.msg)
+	if got := tabPaths(m); got != "c.go d.md" || runDir == first || m.project == nil || m.project.dir != filepath.Join(dir, "two") {
+		t.Fatalf("a second folder: tabs %q, session %s, message %q", got, runDir, m.msg)
 	}
-	// Left twice on the project's folder closes it; then another opens.
-	m.tree.reveal(filepath.Join(dir, "one"))
+	if !sessionIsOpen(first) {
+		t.Fatal("the first session should stay open")
+	}
+	// Left straight after: the new session goes, and the first comes back.
 	press(m, "left")
-	press(m, "left")
-	if got := tabPaths(m); got != "loose.txt" || m.project != nil || !m.showTree || !strings.Contains(m.msg, "Closed project one (2 tabs)") {
-		t.Fatalf("Left twice: tabs %q, message %q", got, m.msg)
-	}
-	m.tree.reveal(filepath.Join(dir, "two"))
-	press(m, "right")
-	press(m, "right")
-	if got := tabPaths(m); got != "loose.txt c.go d.md" || m.project == nil {
-		t.Fatalf("after closing, the next project: tabs %q, message %q", got, m.msg)
+	if got := tabPaths(m); got != "loose.txt a.go b.txt" || runDir != first || m.project == nil || m.project.dir != filepath.Join(dir, "one") {
+		t.Fatalf("undoing the second folder: tabs %q, message %q", got, m.msg)
 	}
 
-	// The project is remembered for next time, and closes then too.
+	// The session is remembered for next time, folder and all.
 	m.saveLastOpen()
 	data, _ := os.ReadFile(lastOpenPath())
-	if !strings.Contains(string(data), "opened "+filepath.Join(dir, "two")+"\n") {
-		t.Fatalf("last-open does not keep the project:\n%s", data)
+	if !strings.Contains(string(data), "opened "+filepath.Join(dir, "one")+"\n") {
+		t.Fatalf("the session does not keep its folder:\n%s", data)
 	}
+	releaseSession()
 	m2, _ := NewModel("", 0)
 	m2.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	if !m2.reopenLast() || m2.project == nil || m2.project.dir != filepath.Join(dir, "two") {
-		t.Fatal("the project did not come back")
-	}
-	press(m2, "alt+o")
-	press(m2, "home")
-	press(m2, "left")
-	press(m2, "left")
-	if got := tabPaths(m2); got != "loose.txt" || m2.project != nil {
-		t.Fatalf("closing the project after a restart: tabs %q, message %q", got, m2.msg)
-	}
-}
-
-// Closing back to the place it opened from, with the top row the project.
-func TestProjectCloseGoesBack(t *testing.T) {
-	dir := projectDir(t)
-	m, _ := NewModel(dir, 0)
-	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m.tree.reveal(filepath.Join(dir, "two"))
-	sel := m.tree.sel
-	press(m, "shift+right")
-	press(m, "shift+right")
-	if got := tabPaths(m); got != "c.go d.md" {
-		t.Fatalf("Shift+Right twice: tabs %q", got)
-	}
-	press(m, "down") // not Left: the project stays
-	press(m, "alt+o")
-	press(m, "home")
-	press(m, "right") // top row: Right says how to close, and does not go up
-	if m.tree.root != filepath.Join(dir, "two") || !strings.Contains(m.msg, "Left twice closes it") {
-		t.Fatalf("Right on the project's top row: root %s, message %q", m.tree.root, m.msg)
-	}
-	press(m, "left")
-	press(m, "down") // another key in between: not twice
-	press(m, "home")
-	press(m, "left")
-	if m.project == nil {
-		t.Fatal("Left, another key, Left should not close the project")
-	}
-	press(m, "left")
-	if m.project != nil || m.tree.root != dir || m.tree.sel != sel || len(m.tabs) != 1 || !m.blankDraft() {
-		t.Fatalf("closed: root %s, sel %d (want %d), tabs %q", m.tree.root, m.tree.sel, sel, tabPaths(m))
-	}
-}
-
-// A tab with changes that could not be saved stays open when the project closes.
-func TestProjectCloseKeepsUnsaved(t *testing.T) {
-	dir := projectDir(t)
-	m, _ := NewModel(dir, 0)
-	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m.tree.reveal(filepath.Join(dir, "one"))
-	press(m, "right")
-	press(m, "right")
-	press(m, "down")
-	typeStr(m, "more")
-	os.Chmod(filepath.Join(dir, "one"), 0o500)
-	os.Chmod(m.buf.Path, 0o400) // it cannot be saved
-	defer os.Chmod(filepath.Join(dir, "one"), 0o755)
-	m.closeProject()
-	if len(m.tabs) != 1 || !strings.Contains(m.msg, "1 with changes not saved stay open") {
-		t.Fatalf("tabs %q, message %q", tabPaths(m), m.msg)
+	m2.startSession("", 0, false)
+	if runDir != first || m2.project == nil || m2.project.dir != filepath.Join(dir, "one") || tabPaths(m2) != "loose.txt a.go b.txt" {
+		t.Fatalf("the session did not come back: %s, tabs %q", runDir, tabPaths(m2))
 	}
 }

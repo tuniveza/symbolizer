@@ -133,7 +133,7 @@ func (m *Model) saveAs(path string) tea.Cmd {
 	b.Draft = isSession(path)
 	if wasDraft && old != "" && old != path {
 		os.Remove(old)
-		if d := filepath.Dir(old); d != sessionDir() && d != runDir {
+		if d := filepath.Dir(old); d != sessionDir() && d != runDir && !sessionIsOpen(d) {
 			tidySession(d) // an earlier session's folder, now empty or only leftovers
 		}
 	}
@@ -489,7 +489,7 @@ func (m *Model) quit() tea.Cmd {
 		for _, t := range m.tabs {
 			dropEmptySession(t.buf)
 		}
-		tidySession(runDir) // this run's folder goes if nothing in it is worth keeping (sessiontidy.go)
+		// The session stays open for next time; AltGr+S, Q closes it (workspace.go).
 		m.quitClean = true
 		return tea.Quit
 	})

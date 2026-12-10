@@ -301,7 +301,7 @@ func (m *Model) treeKey(k tea.Key) tea.Cmd {
 		n := t.rows[t.sel]
 		if n == t.top {
 			if p := m.project; p != nil && p.dir == n.path && name != "enter" {
-				m.say("This is project " + n.name + ". Left twice closes it.")
+				m.say(n.name + " is this session's folder. AltGr+S, then Q closes the session.")
 				return nil
 			}
 			m.treeArm = prev
@@ -333,10 +333,11 @@ func (m *Model) treeKey(k tea.Key) tea.Cmd {
 				if words {
 					key = "Shift+Right"
 				}
-				if m.project != nil {
-					m.say("Opened " + n.name + " here. Project " + filepath.Base(m.project.dir) + " is open, so it cannot open as a project.")
+				if m.project != nil && m.project.dir != n.path {
+					m.say(key + " again opens " + n.name + " in a new session, its files as tabs (" +
+						filepath.Base(m.project.dir) + " stays open in this one).")
 				} else {
-					m.say(key + " again opens " + n.name + " as a project, its files as tabs.")
+					m.say(key + " again opens " + n.name + " in this session, its files as tabs.")
 				}
 				return nil
 			}
@@ -357,17 +358,9 @@ func (m *Model) treeKey(k tea.Key) tea.Cmd {
 			return nil
 		}
 		n := t.rows[t.sel]
-		if p := m.project; p != nil && n.path == p.dir {
-			// Left twice on the project's folder closes the project.
-			if twice("left", n.path) {
-				m.closeProject()
-				return nil
-			}
-			if n.dir && n.open && n != t.top {
-				n.open = false
-				t.flatten()
-			}
-			m.say("Left again closes project " + n.name + " and its tabs.")
+		if p := m.project; p != nil && n.path == p.dir && n == t.top {
+			// The session's folder stays until the session closes (workspace.go).
+			m.say(n.name + " is this session's folder. AltGr+S, then Q closes the session.")
 			return nil
 		}
 		if n.dir && n.open && n != t.top {
@@ -398,7 +391,7 @@ func (m *Model) treeKey(k tea.Key) tea.Cmd {
 				p = filepath.Dir(p)
 			}
 			m.setRoot(p)
-			m.say("Project: " + shortPath(p))
+			m.say("File manager on " + shortPath(p) + ".")
 		}
 	case "alt+.":
 		t.showHidden = !t.showHidden

@@ -705,17 +705,22 @@ func TestSessions(t *testing.T) {
 	}
 }
 
-// Closing sy tidies its session folder: kept if anything is worth keeping,
-// otherwise gone (to the Trash when it held build leftovers).
+// Closing a session (AltGr+S, then Q) tidies its folder: kept if anything
+// is worth keeping, otherwise gone (to the Trash when it held build leftovers).
 func TestSessionFolderTidy(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
+	quit := func(m *Model) {
+		m.Update(tea.KeyPressMsg(tea.Key{Code: 'ß', Text: "ß"})) // AltGr+S
+		press(m, "q")
+	}
 	run := func(setup func(dir string)) string {
 		m, _ := NewModel("", 0)
 		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-		d, _ := ensureRunDir()
+		m.startSession("", 0, true)
+		d := runDir
 		setup(d)
-		press(m, "alt+q")
+		quit(m)
 		return d
 	}
 	// nothing typed: the empty folder goes
@@ -734,12 +739,22 @@ func TestSessionFolderTidy(t *testing.T) {
 	// writing in the session: kept
 	m, _ := NewModel("", 0)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.startSession("", 0, true)
 	typeStr(m, "keep me")
 	runSave(m)
 	kept := filepath.Dir(m.buf.Path)
-	press(m, "alt+q")
+	quit(m)
 	if !fileExists(kept) {
 		t.Fatal("a session with writing in it should stay")
+	}
+	// Alt+Q leaves sy but the session stays open, even with nothing in it.
+	m, _ = NewModel("", 0)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.startSession("", 0, true)
+	open := runDir
+	press(m, "alt+q")
+	if !fileExists(open) || !sessionIsOpen(open) {
+		t.Fatal("Alt+Q should keep the session open")
 	}
 }
 
@@ -941,12 +956,17 @@ func TestOpenFolderAsTabs(t *testing.T) {
 	if !strings.Contains(m.msg, "Opened 5 files") || !strings.Contains(m.msg, "Skipped 2") {
 		t.Fatalf("message = %q", m.msg)
 	}
-	// Again on a file inside sub: one project at a time, so nothing opens.
+	// Again on a file inside sub: the session has a folder, so sub gets a new session.
+	first := runDir
 	press(m, "alt+o")
 	m.tree.reveal(filepath.Join(dir, "sub", "deep.txt"))
 	press(m, "ctrl+enter")
-	if len(m.tabs) != 5 || !m.showTree || !strings.Contains(m.msg, "One at a time") {
+	if len(m.tabs) != 2 || runDir == first || !strings.Contains(m.msg, "New session for sub") {
 		t.Fatalf("second folder: %d tabs, tree %v, message %q", len(m.tabs), m.showTree, m.msg)
+	}
+	m.switchSession(first)
+	if len(m.tabs) != 5 || runDir != first {
+		t.Fatalf("back in the first session: %d tabs", len(m.tabs))
 	}
 	// A folder with nothing to open says so and leaves the tabs alone.
 	empty := filepath.Join(dir, "sub", "empty")
@@ -1108,10 +1128,11 @@ func TestEszettSavesOSlashOpens(t *testing.T) {
 	m, _ := NewModel(path, 0)
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	typeStr(m, "abc")
-	typeStr(m, "ß") // arrives as typed text, like a real keyboard sends it
-	if data, _ := os.ReadFile(path); string(data) != "abc\n" {
-		t.Fatalf("ß did not save (or was typed): %q", data)
+	typeStr(m, "ß") // arrives as typed text, like a real keyboard sends it: AltGr+S is the session box
+	if !m.sessionOpen || string(m.buf.Lines[0]) != "abc" {
+		t.Fatalf("ß did not open the session box (or was typed): %q", string(m.buf.Lines[0]))
 	}
+	press(m, "esc")
 	typeStr(m, "ø")
 	if !m.showTree || !m.treeFocus {
 		t.Fatal("ø did not open the file manager")
@@ -1301,9 +1322,11 @@ func TestReopenLast(t *testing.T) {
 	}
 	os.Remove(paths[2]) // gone by next time
 
+	releaseSession()
 	m2, _ := NewModel("", 0)
 	m2.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	if !m2.reopenLast() {
+	m2.startSession("", 0, false)
+	if len(m2.tabs) < 2 {
 		t.Fatal("did not reopen")
 	}
 	var names []string
@@ -1319,7 +1342,7 @@ func TestReopenLast(t *testing.T) {
 	if m2.tree == nil || m2.tree.root != dir || m2.showTree {
 		t.Fatal("the project should be set again, with the file manager closed")
 	}
-	if !strings.Contains(m2.msg, "Opened again") {
+	if !strings.Contains(m2.msg, "as you left it") {
 		t.Fatalf("message = %q", m2.msg)
 	}
 }
@@ -1335,15 +1358,14 @@ func TestReopenLastProjectOnly(t *testing.T) {
 	if want := "project " + dir + "\ntree\n"; string(saved) != want {
 		t.Fatalf("last-open file:\n%s\nwant:\n%s", saved, want)
 	}
+	releaseSession()
 	m2, _ := NewModel("", 0)
 	m2.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	if !m2.reopenLast() {
-		t.Fatal("did not reopen the project")
-	}
+	m2.startSession("", 0, false)
 	if m2.tree == nil || m2.tree.root != dir || !m2.showTree || !m2.treeFocus {
 		t.Fatal("the project should be open again in the file manager")
 	}
-	if !strings.Contains(m2.msg, "project") {
+	if !strings.Contains(m2.msg, "folder") {
 		t.Fatalf("message = %q", m2.msg)
 	}
 }
