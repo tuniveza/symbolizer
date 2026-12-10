@@ -39,8 +39,9 @@ import (
 // ◢ resizes it, and its buttons run again, switch and close (run_box.go).
 //
 // A project is the nearest folder above the file with make.sh (built with
-// "./make.sh build") or a Makefile (built with "make"); the program is the
-// Makefile's TARGET.
+// "./make.sh build", then run with "./make.sh": the setup sy's new projects
+// get for each language) or a Makefile (built with "make"; the program is the
+// Makefile's TARGET).
 
 type runWin struct {
 	inside     bool // inside sy (else in its own window)
@@ -179,6 +180,12 @@ func runTarget(dir string) string {
 	return filepath.Base(dir)
 }
 
+// runIsExec: path is a file that can be run.
+func runIsExec(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
+}
+
 // runBinary is the program a build made: ./name (make.sh makes that link), or in build/.
 func runBinary(dir, name string) string {
 	for _, p := range []string{filepath.Join(dir, name), filepath.Join(dir, "build", "debug", name), filepath.Join(dir, "build", name)} {
@@ -306,6 +313,9 @@ func (m *Model) runBuilt(msg runBuiltMsg) tea.Cmd {
 		return nil
 	}
 	r.bin = runBinary(r.dir, r.name)
+	if sh := filepath.Join(r.dir, "make.sh"); runIsExec(sh) {
+		r.bin = sh // the project's own way to run, for its language: ./make.sh (it builds only what changed, then starts the program)
+	}
 	if r.bin == "" {
 		r.state, r.why = "failed", "Built, but no program called "+r.name+" was found."
 		m.sayErr(r.why)
