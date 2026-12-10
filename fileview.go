@@ -169,7 +169,7 @@ func (m *Model) fileManagerBox() string {
 			if nd == t.top {
 				up := icon("", "‹")
 				s = on(cDim, rowBG).Render(" " + up + "  up a folder")
-				if p := m.project; p != nil && p.dir == nd.path {
+				if p := m.folder; p != nil && p.dir == nd.path {
 					s = on(cAccent, rowBG).Render(" " + up + "  session folder " + nd.name + " · AltGr+S, Q closes the session")
 				}
 				if len(t.rows) == 1 {
@@ -211,7 +211,7 @@ func (m *Model) fileName(name, path, cur string, openTabs map[string]bool, back 
 		name += "/"
 	}
 	mark := ""
-	if p := m.project; dir && p != nil && p.dir == path {
+	if p := m.folder; dir && p != nil && p.dir == path {
 		mark = lipgloss.NewStyle().Background(hex(back)).Foreground(hex(cAccent)).Render("  ◆ session folder")
 	} else if path == cur {
 		mark = lipgloss.NewStyle().Background(hex(back)).Foreground(hex(cAccent)).Render("  ◆")

@@ -21,17 +21,17 @@ import (
 // The folder stays with the session until the session is closed (AltGr+S,
 // then Q). While it is open, the file manager's top row is its folder.
 
-// undoWindow is how soon after opening a project Left undoes it.
+// undoWindow is how soon after opening a folder Left undoes it.
 const undoWindow = 2 * time.Second
 
-type project struct {
+type sessFolder struct {
 	dir  string
-	kept map[string]bool // files open before the project: closing it leaves them
+	kept map[string]bool // files open before the folder: closing it leaves them
 	back *fileTree       // the file manager as it was before, to go back to
 }
 
-// projectUndo is everything as it was just before a folder opened.
-type projectUndo struct {
+// sessFolderUndo is everything as it was just before a folder opened.
+type sessFolderUndo struct {
 	at       time.Time
 	tabs     []tab
 	cur      int
@@ -45,13 +45,13 @@ func inFolder(dir, path string) bool {
 	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
 }
 
-// openProject opens dir in this session: its files (the ones pick
+// openSessFolder opens dir in this session: its files (the ones pick
 // chooses) as tabs, and the file manager on that folder. When the session
 // has another folder already, dir gets a new session. It says whether it
 // opened.
-func (m *Model) openProject(dir string, pick filePick) bool {
+func (m *Model) openSessFolder(dir string, pick filePick) bool {
 	prevSession := ""
-	if p := m.project; p != nil {
+	if p := m.folder; p != nil {
 		if p.dir == dir {
 			m.say(filepath.Base(dir) + " is this session's folder already.")
 			return false
@@ -62,7 +62,7 @@ func (m *Model) openProject(dir string, pick filePick) bool {
 		m.tree = root
 	}
 	m.storeTab()
-	u := &projectUndo{cur: m.cur, tree: m.tree, showTree: m.showTree, session: prevSession}
+	u := &sessFolderUndo{cur: m.cur, tree: m.tree, showTree: m.showTree, session: prevSession}
 	kept := map[string]bool{}
 	for i, t := range m.tabs {
 		u.tabs = append(u.tabs, *t)
@@ -76,14 +76,14 @@ func (m *Model) openProject(dir string, pick filePick) bool {
 		}
 		return false
 	}
-	m.project = &project{dir: dir, kept: kept, back: m.tree}
+	m.folder = &sessFolder{dir: dir, kept: kept, back: m.tree}
 	if m.tree == nil || m.tree.root != dir {
 		m.setRoot(dir)
 	} else {
-		m.project.back = nil // it was the file manager's folder already
+		m.folder.back = nil // it was the file manager's folder already
 	}
 	u.at = time.Now()
-	m.projUndo = u
+	m.folderUndo = u
 	if prevSession != "" {
 		m.say("New session for " + filepath.Base(dir) + ": " + m.msg + " " + sessionName(prevSession) +
 			" stays open (AltGr+S). Left now undoes it.")
@@ -94,18 +94,18 @@ func (m *Model) openProject(dir string, pick filePick) bool {
 	return true
 }
 
-// undoProjectKey is the first key after a folder opened: a quick Left
+// undoFolderKey is the first key after a folder opened: a quick Left
 // undoes it. Any other key keeps it. It says whether it undid.
-func (m *Model) undoProjectKey(name string) bool {
-	u := m.projUndo
+func (m *Model) undoFolderKey(name string) bool {
+	u := m.folderUndo
 	if u == nil {
 		return false
 	}
-	m.projUndo = nil
+	m.folderUndo = nil
 	if name != "left" || time.Since(u.at) > undoWindow || m.prompt != pNone || m.help || m.tabMode || m.showTree {
 		return false
 	}
-	dir := m.project.dir
+	dir := m.folder.dir
 	if u.session != "" && sessionInUse(u.session) {
 		return false // its old session went to another sy window meanwhile
 	}
@@ -122,7 +122,7 @@ func (m *Model) undoProjectKey(name string) bool {
 	m.showTab(u.cur)
 	m.resetHighlighter()
 	m.tabs[m.cur].hl = m.hl
-	m.tree, m.project = u.tree, nil
+	m.tree, m.folder = u.tree, nil
 	m.showTree, m.treeFocus = true, true
 	m.treeArm = ""
 	m.saveLastOpen()
@@ -146,7 +146,7 @@ func (m *Model) dropSessionBackTo(prev string, tree *fileTree) {
 	m.showTree, m.treeFocus, m.treeArm = true, true, ""
 }
 
-// newProject is a session folder with nothing to go back to (opened again).
-func newProject(dir string) *project {
-	return &project{dir: dir, kept: map[string]bool{}}
+// newSessFolder is a session folder with nothing to go back to (opened again).
+func newSessFolder(dir string) *sessFolder {
+	return &sessFolder{dir: dir, kept: map[string]bool{}}
 }

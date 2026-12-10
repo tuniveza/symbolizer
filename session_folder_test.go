@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-func projectDir(t *testing.T) string {
+func folderDir(t *testing.T) string {
 	dir := t.TempDir()
 	for _, rel := range []string{"one/a.go", "one/b.txt", "two/c.go", "two/d.md", "loose.txt"} {
 		p := filepath.Join(dir, rel)
@@ -29,12 +29,12 @@ func tabPaths(m *Model) string {
 	return strings.Join(names, " ")
 }
 
-func TestProjectRightTwiceLeftUndo(t *testing.T) {
-	dir := projectDir(t)
+func TestSessFolderRightTwiceLeftUndo(t *testing.T) {
+	dir := folderDir(t)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "data"))
 	m, _ := NewModel(dir, 0)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m.openPath(filepath.Join(dir, "loose.txt")) // open before: not part of a project
+	m.openPath(filepath.Join(dir, "loose.txt")) // open before: not part of the folder
 	press(m, "alt+o")
 	m.tree.reveal(filepath.Join(dir, "one"))
 	sel := m.tree.sel
@@ -47,28 +47,28 @@ func TestProjectRightTwiceLeftUndo(t *testing.T) {
 	if len(m.tabs) != 1 || !m.showTree || !strings.Contains(m.msg, "Right again opens one") {
 		t.Fatalf("Right once: %d tabs, tree %v, message %q", len(m.tabs), m.showTree, m.msg)
 	}
-	// Right twice: the project opens.
+	// Right twice: the folder opens in the session.
 	press(m, "right")
-	if got := tabPaths(m); got != "loose.txt a.go b.txt" || m.showTree || m.project == nil || m.tree.root != filepath.Join(dir, "one") {
+	if got := tabPaths(m); got != "loose.txt a.go b.txt" || m.showTree || m.folder == nil || m.tree.root != filepath.Join(dir, "one") {
 		t.Fatalf("Right twice: tabs %q, tree %v, root %s", got, m.showTree, m.tree.root)
 	}
 	// Left straight after: all gone, back in the file manager where it was.
 	press(m, "left")
-	if got := tabPaths(m); got != "loose.txt" || !m.showTree || !m.treeFocus || m.project != nil ||
+	if got := tabPaths(m); got != "loose.txt" || !m.showTree || !m.treeFocus || m.folder != nil ||
 		m.tree.root != dir || m.tree.sel != sel || m.buf.Cursor.Col != 0 {
 		t.Fatalf("quick Left: tabs %q, tree %v, root %s, sel %d (want %d)", got, m.showTree, m.tree.root, m.tree.sel, sel)
 	}
 
-	// A Left that is not quick moves the cursor and keeps the project.
+	// A Left that is not quick moves the cursor and keeps the folder.
 	press(m, "right")
 	press(m, "right")
-	m.projUndo.at = m.projUndo.at.Add(-3 * time.Second)
+	m.folderUndo.at = m.folderUndo.at.Add(-3 * time.Second)
 	press(m, "left")
-	if m.project == nil || len(m.tabs) != 3 {
-		t.Fatal("a slow Left should keep the project")
+	if m.folder == nil || len(m.tabs) != 3 {
+		t.Fatal("a slow Left should keep the folder")
 	}
 	// Any other key first also keeps it.
-	if m.projUndo != nil {
+	if m.folderUndo != nil {
 		t.Fatal("the undo should be gone after one key")
 	}
 
@@ -76,7 +76,7 @@ func TestProjectRightTwiceLeftUndo(t *testing.T) {
 	press(m, "alt+o")
 	press(m, "home")
 	press(m, "left")
-	if m.project == nil || !strings.Contains(m.msg, "AltGr+S, then Q closes the session") {
+	if m.folder == nil || !strings.Contains(m.msg, "AltGr+S, then Q closes the session") {
 		t.Fatalf("Left on the session folder: message %q", m.msg)
 	}
 	if screen := ansi.Strip(m.View().Content); !strings.Contains(screen, "session folder one") {
@@ -94,7 +94,7 @@ func TestProjectRightTwiceLeftUndo(t *testing.T) {
 		t.Fatalf("Right once with a folder open: folder open %v, message %q", row.open, m.msg)
 	}
 	press(m, "right")
-	if got := tabPaths(m); got != "c.go d.md" || runDir == first || m.project == nil || m.project.dir != filepath.Join(dir, "two") {
+	if got := tabPaths(m); got != "c.go d.md" || runDir == first || m.folder == nil || m.folder.dir != filepath.Join(dir, "two") {
 		t.Fatalf("a second folder: tabs %q, session %s, message %q", got, runDir, m.msg)
 	}
 	if !sessionIsOpen(first) {
@@ -102,7 +102,7 @@ func TestProjectRightTwiceLeftUndo(t *testing.T) {
 	}
 	// Left straight after: the new session goes, and the first comes back.
 	press(m, "left")
-	if got := tabPaths(m); got != "loose.txt a.go b.txt" || runDir != first || m.project == nil || m.project.dir != filepath.Join(dir, "one") {
+	if got := tabPaths(m); got != "loose.txt a.go b.txt" || runDir != first || m.folder == nil || m.folder.dir != filepath.Join(dir, "one") {
 		t.Fatalf("undoing the second folder: tabs %q, message %q", got, m.msg)
 	}
 
@@ -116,7 +116,7 @@ func TestProjectRightTwiceLeftUndo(t *testing.T) {
 	m2, _ := NewModel("", 0)
 	m2.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m2.startSession("", 0, false)
-	if runDir != first || m2.project == nil || m2.project.dir != filepath.Join(dir, "one") || tabPaths(m2) != "loose.txt a.go b.txt" {
+	if runDir != first || m2.folder == nil || m2.folder.dir != filepath.Join(dir, "one") || tabPaths(m2) != "loose.txt a.go b.txt" {
 		t.Fatalf("the session did not come back: %s, tabs %q", runDir, tabPaths(m2))
 	}
 }

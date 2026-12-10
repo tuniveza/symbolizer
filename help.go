@@ -242,7 +242,6 @@ var helpGroups = []helpGroup{
 		{"Shift + Enter", "open it in the desktop's own app (the file manager, a PDF viewer …)"},
 		{"Alt + C / F5", "copy its path / look at the folders again (it also looks each time the mode opens)"},
 		{"Alt + A", "actions: run, build, clean, watch or open the chosen project; for all of ~/an: new project, tidy, duplicates, set up tools, status …"},
-		{"AltGr + P  (þ)", "new project: its name, an icon, its language. It goes in ~/an/pj and shows under Projects with its icon (Text mode: AltGr + P is panels; Design mode and the file manager keep their own)"},
 		{"  ↑↓ · Enter · Esc", "  choose · do it (it runs in the terminal, then any key comes back) · close"},
 		{"F6 / F7", "run / build the chosen project (its make.sh)"},
 	}},

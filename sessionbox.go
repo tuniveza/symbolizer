@@ -87,8 +87,8 @@ func (m *Model) sessionBox() string {
 		}
 	}
 	folder := "none"
-	if m.project != nil {
-		folder = shortPath(m.project.dir)
+	if m.folder != nil {
+		folder = shortPath(m.folder.dir)
 	}
 	started := "now"
 	base := strings.TrimPrefix(filepath.Base(runDir), "session-")

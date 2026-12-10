@@ -14,8 +14,8 @@ import (
 // file tab at its place, the file that was on screen and the panels. It
 // lives in the session's folder, as session.state:
 //
-//	project /home/me/web                  (where the file manager is)
-//	opened /home/me/web/site              (the session's folder, project.go)
+//	root /home/me/web                     (where the file manager is; older files say "project")
+//	opened /home/me/web/site              (the session's folder, session_folder.go)
 //	tree                                  (the file manager was showing)
 //	file 12 4 0 /home/me/web/index.html   (row, column, top row, path)
 //	current /home/me/web/index.html
@@ -36,11 +36,11 @@ func (m *Model) lastOpenText() (text, files string) {
 	m.storeTab()
 	var sb, fb strings.Builder
 	if m.tree != nil {
-		sb.WriteString("project " + m.tree.root + "\n")
+		sb.WriteString("root " + m.tree.root + "\n")
 		fb.WriteString(m.tree.root + "\n")
-		if m.project != nil {
-			sb.WriteString("opened " + m.project.dir + "\n")
-			fb.WriteString("opened " + m.project.dir + "\n")
+		if m.folder != nil {
+			sb.WriteString("opened " + m.folder.dir + "\n")
+			fb.WriteString("opened " + m.folder.dir + "\n")
 		}
 		if m.showTree {
 			sb.WriteString("tree\n")
@@ -104,12 +104,12 @@ func (m *Model) reopenLast() bool {
 		path string
 	}
 	var files []entry
-	project, opened, current, panes, tree := "", "", "", "", false
+	root, opened, current, panes, tree := "", "", "", "", false
 	for _, line := range strings.Split(string(data), "\n") {
 		key, rest, _ := strings.Cut(line, " ")
 		switch key {
-		case "project":
-			project = rest
+		case "root", "project": // "project": written before sessions
+			root = rest
 		case "opened":
 			opened = rest
 		case "current":
@@ -129,21 +129,21 @@ func (m *Model) reopenLast() bool {
 			files = append(files, entry{Pos{row, col}, top, f[3]})
 		}
 	}
-	info, err := os.Stat(project)
-	hasProject := project != "" && err == nil && info.IsDir()
-	if len(files) == 0 && !hasProject {
+	info, err := os.Stat(root)
+	hasRoot := root != "" && err == nil && info.IsDir()
+	if len(files) == 0 && !hasRoot {
 		return false
 	}
-	if hasProject {
-		m.setRoot(project)
+	if hasRoot {
+		m.setRoot(root)
 		if info, err := os.Stat(opened); opened != "" && err == nil && info.IsDir() {
-			m.project = newProject(opened) // its tabs come back as files below
+			m.folder = newSessFolder(opened) // its tabs come back as files below
 		}
 	}
 	if len(files) == 0 {
-		// Only the project was open: show it the way `sy FOLDER` does.
+		// Only the folder was open: show it the way `sy FOLDER` does.
 		m.showTree, m.treeFocus = true, true
-		m.say("Session " + sessionName(runDir) + ", as you left it: folder " + filepath.Base(project) +
+		m.say("Session " + sessionName(runDir) + ", as you left it: folder " + filepath.Base(root) +
 			". Choose a file on the left, or type to find one.")
 		return true
 	}
@@ -170,7 +170,7 @@ func (m *Model) reopenLast() bool {
 		m.storeTab()
 		m.showTab(i)
 	}
-	if hasProject && tree {
+	if hasRoot && tree {
 		m.showTree = true
 	}
 	var paths []string

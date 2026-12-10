@@ -32,8 +32,6 @@ type mgAction struct {
 	next   int      // not 0: opens this step instead of running
 	after  int      // not 0: opens this step when it is done
 	head   bool     // a heading: never chosen
-	rel    string   // New project (AltGr+P): its path from ~/an, for names.tsv
-	named  string   // New project (AltGr+P): its icon and name, for names.tsv
 }
 
 // the steps of the list
@@ -43,7 +41,6 @@ const (
 	mgStepName  // New project: its name
 	mgStepTidy  // Tidy: do it for real?
 	mgStepWhere // New project: which category it goes in
-	mgStepIcon  // New project (AltGr+P): its icon
 )
 
 type mgMenu struct {
@@ -55,8 +52,6 @@ type mgMenu struct {
 	lang   string // New project: the language chosen
 	name   string // New project: the name typed
 	catDir string // New project: where it goes
-	quick  bool   // New project from AltGr+P: name, icon, language, into ~/an/pj
-	icon   string // New project (AltGr+P): the icon chosen
 }
 
 // mgDoneMsg comes when an action has finished and sy is back.
@@ -234,17 +229,6 @@ func (m *Model) mgMenuKey(k tea.Key) tea.Cmd {
 	name := keyName(k)
 	switch name {
 	case "esc", "alt+a":
-		if mn.quick { // AltGr+P: name ← icon ← language
-			switch mn.step {
-			case mgStepLang:
-				mgIconMenu(mn)
-			case mgStepIcon:
-				mn.step = mgStepName
-			default:
-				m.mgr.menu = nil
-			}
-			return nil
-		}
 		switch mn.step {
 		case mgStepWhere:
 			m.mgOpenMenu()
@@ -285,9 +269,6 @@ func (m *Model) mgMenuKey(k tea.Key) tea.Cmd {
 			if !strings.ContainsAny(t, "/\\") && !(mn.name == "" && t == ".") {
 				mn.name += t
 			}
-		} else if mn.step == mgStepIcon && mgIsIcon(t) {
-			mn.icon = t // an emoji of their own
-			m.mgLangMenu(mn)
 		} else {
 			mn.jump(t)
 		}
@@ -313,10 +294,6 @@ func (m *Model) mgMenuChoose() tea.Cmd {
 			m.sayErr("There is already a " + name + " in " + shortPath(mn.catDir) + ".")
 			return nil
 		}
-		if mn.quick {
-			mgIconMenu(mn)
-			return nil
-		}
 		s.menu = nil
 		return m.mgRun(mgAction{label: "New " + mn.lang + " project", args: []string{"new", mn.lang, name, mn.catDir}, dir: mn.catDir, rescan: true})
 	}
@@ -325,17 +302,6 @@ func (m *Model) mgMenuChoose() tea.Cmd {
 	}
 	a := mn.items[mn.sel]
 	switch {
-	case mn.step == mgStepIcon:
-		mn.icon = strings.Fields(a.label)[0]
-		m.mgLangMenu(mn)
-		return nil
-	case mn.step == mgStepLang && mn.quick:
-		folder := mgNewName(mn.name)
-		rel, _ := filepath.Rel(mgRoot(), filepath.Join(mn.catDir, folder))
-		named := strings.TrimSpace(mn.icon + " " + strings.Join(strings.Fields(mn.name), " "))
-		s.menu = nil
-		return m.mgRun(mgAction{label: "New " + a.label + " project", args: []string{"new", a.label, folder, mn.catDir},
-			dir: mn.catDir, rescan: true, rel: filepath.ToSlash(rel), named: named})
 	case mn.step == mgStepLang:
 		mn.lang, mn.step, mn.name = a.label, mgStepName, ""
 		return nil
@@ -477,14 +443,6 @@ func (m *Model) mgDone(msg mgDoneMsg) tea.Cmd {
 	if m.mgr == nil {
 		return nil
 	}
-	if a.rel != "" && msg.err == nil && fileExists(filepath.Join(mgRoot(), a.rel)) {
-		if err := mgAddName(filepath.Join(mgManagerDir(), "names.tsv"), a.rel, a.named); err != nil {
-			m.sayErr("Made " + a.named + ", but its name and icon could not be saved in names.tsv: " + err.Error())
-		} else {
-			m.say("Made " + a.named + " in " + shortPath(filepath.Join(mgRoot(), a.rel)) + ". It is in the Manager under Projects.")
-		}
-		m.mgr.pick = a.rel
-	}
 	if a.after == mgStepTidy && msg.err == nil {
 		m.mgr.menu = &mgMenu{step: mgStepTidy, title: "Tidy", about: "That was only the list. Nothing is changed yet.", items: []mgAction{
 			{label: "Yes: tidy for real", args: []string{"tidy"}, dir: a.dir, rescan: true},
@@ -519,21 +477,11 @@ func (m *Model) mgMenuLines(h int) []string {
 	case mgStepWhere:
 		line(seg{text: "Which category does it go in?", fg: cStatusText, bg: bg, w: in})
 		hint = "↑↓ choose · Enter next · Esc back"
-	case mgStepIcon:
-		line(seg{text: "An icon for " + strings.TrimSpace(mn.name) + "?", fg: cStatusText, bg: bg, w: in})
-		hint = "↑↓ choose · or type any emoji · Enter next · Esc back"
 	case mgStepLang:
 		line(seg{text: "Which language?", fg: cStatusText, bg: bg, w: in})
 		hint = "↑↓ choose · Enter next · Esc back"
-		if mn.quick {
-			line(seg{text: mn.icon + "  " + strings.TrimSpace(mn.name), fg: cEmber, bg: bg, bold: true, w: in})
-			hint = "↑↓ choose · Enter make it · Esc back"
-		}
 	case mgStepName:
 		ask := mn.lang + " project. Its name:"
-		if mn.quick {
-			ask = "Its name:"
-		}
 		line(seg{text: ask, fg: cStatusText, bg: bg, w: in})
 		line(seg{text: "› " + mn.name + "▏", fg: cEmber, bg: bg, bold: true, w: in})
 		where := "…"
@@ -543,9 +491,6 @@ func (m *Model) mgMenuLines(h int) []string {
 		out = append(out, mgPad("", w, bg))
 		line(seg{text: "It goes in " + where, fg: cDim, bg: bg, w: in})
 		hint = "type the name · Enter make it · Esc back"
-		if mn.quick {
-			hint = "type the name · Enter next · Esc close"
-		}
 	case mgStepTidy:
 		hint = "↑↓ choose · Enter · Esc no"
 	}

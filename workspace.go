@@ -247,7 +247,7 @@ func (m *Model) startSession(path string, line int, fresh bool) {
 			migrateLastOpen(d) // what was open before sessions stayed open
 		}
 		if folder != "" {
-			m.project = newProject(folder) // the folder is this new session's (project.go)
+			m.folder = newSessFolder(folder) // the folder is this new session's (session_folder.go)
 			m.say("New session for " + filepath.Base(folder) + ". Choose a file on the left, or type to find one.")
 		}
 		if readSessionState(d) == nil || len(strings.TrimSpace(strings.Join(readSessionState(d), ""))) == 0 {
@@ -261,8 +261,8 @@ func (m *Model) startSession(path string, line int, fresh bool) {
 	if !m.reopenLast() && folder != "" {
 		m.tree = tree
 	}
-	if folder != "" && m.project == nil {
-		m.project = newProject(folder)
+	if folder != "" && m.folder == nil {
+		m.folder = newSessFolder(folder)
 	}
 	if folder != "" {
 		m.tree = tree
@@ -302,7 +302,7 @@ func (m *Model) leaveSession() {
 func (m *Model) enterSession(dir string) {
 	takeSession(dir)
 	m.tabs, m.cur = nil, 0
-	m.project, m.projUndo = nil, nil
+	m.folder, m.folderUndo = nil, nil
 	m.tree, m.showTree, m.treeFocus, m.treeArm = nil, false, false, ""
 	m.panes = nil
 	m.lastOpen.text, m.lastOpen.files = "", ""
@@ -394,8 +394,8 @@ func (m *Model) sessionSummary() string {
 		}
 	}
 	s := fmt.Sprintf("%d %s open", files, map[bool]string{true: "file", false: "files"}[files == 1])
-	if m.project != nil {
-		s += ", folder " + shortPath(m.project.dir)
+	if m.folder != nil {
+		s += ", folder " + shortPath(m.folder.dir)
 	}
 	if n := m.paneCount(); n > 1 {
 		s += fmt.Sprintf(", %d panels", n)

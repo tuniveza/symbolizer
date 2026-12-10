@@ -856,7 +856,7 @@ func TestFileManager(t *testing.T) {
 	}
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	if !m.showTree || !m.treeFocus || m.tree.root != dir {
-		t.Fatal("sy FOLDER should open the folder as a project")
+		t.Fatal("sy FOLDER should open the folder in the session")
 	}
 	screen := ansi.Strip(m.View().Content)
 	if !strings.Contains(screen, "src/") || !strings.Contains(screen, "README.md") || strings.Contains(screen, ".secret") {
@@ -868,7 +868,7 @@ func TestFileManager(t *testing.T) {
 	if m.buf.Path != filepath.Join(dir, "src", "main.go") || m.treeFocus {
 		t.Fatalf("finding main.go opened %q", m.buf.Path)
 	}
-	// back to the tree; new file in the project
+	// back to the tree; new file in the folder
 	press(m, "alt+o")
 	if !m.treeFocus {
 		t.Fatal("Alt+O did not go to the file manager")
@@ -939,7 +939,7 @@ func TestOpenFolderAsTabs(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	press(m, "shift+enter") // on the top row: the project folder itself
+	press(m, "shift+enter") // on the top row: the session's folder itself
 	var names []string
 	for i := range m.tabs {
 		names = append(names, m.tabName(i))
@@ -976,7 +976,7 @@ func TestOpenFolderAsTabs(t *testing.T) {
 	}
 }
 
-func TestAltGrPMakesProject(t *testing.T) {
+func TestAltGrPShowsFolder(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "sub"), 0o755)
 	m, err := NewModel(dir, 0)
@@ -986,7 +986,7 @@ func TestAltGrPMakesProject(t *testing.T) {
 	m.tree.reveal(filepath.Join(dir, "sub"))
 	m.Update(tea.KeyPressMsg(tea.Key{Code: 'þ', Text: "þ"})) // AltGr+P on a UK keyboard
 	if m.tree.root != filepath.Join(dir, "sub") || m.tree.query != "" {
-		t.Fatalf("AltGr+P: project %s, find %q", m.tree.root, m.tree.query)
+		t.Fatalf("AltGr+P: file manager on %s, find %q", m.tree.root, m.tree.query)
 	}
 	m.altGr.down = true // kitty says AltGr is held and sends a plain p
 	m.tree.reveal(filepath.Join(dir, "sub"))
@@ -1306,7 +1306,7 @@ func TestReopenLast(t *testing.T) {
 	if m0.reopenLast() {
 		t.Fatal("reopened with nothing saved")
 	}
-	m, _ := NewModel(dir, 0) // a project
+	m, _ := NewModel(dir, 0) // a folder
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	for _, p := range paths {
 		m.openPath(p)
@@ -1316,7 +1316,7 @@ func TestReopenLast(t *testing.T) {
 	m.closeTree()
 	m.saveLastOpen()
 	saved, _ := os.ReadFile(lastOpenPath())
-	if want := "project " + dir + "\nfile 0 0 0 " + paths[0] + "\nfile 2 3 0 " + paths[1] + "\nfile 0 0 0 " + paths[2] +
+	if want := "root " + dir + "\nfile 0 0 0 " + paths[0] + "\nfile 2 3 0 " + paths[1] + "\nfile 0 0 0 " + paths[2] +
 		"\ncurrent " + paths[1] + "\n"; string(saved) != want {
 		t.Fatalf("last-open file:\n%s\nwant:\n%s", saved, want)
 	}
@@ -1340,22 +1340,22 @@ func TestReopenLast(t *testing.T) {
 		t.Fatalf("on %s at %v, want b go.txt at line 3 col 4", m2.buf.Path, m2.buf.Cursor)
 	}
 	if m2.tree == nil || m2.tree.root != dir || m2.showTree {
-		t.Fatal("the project should be set again, with the file manager closed")
+		t.Fatal("the folder should be set again, with the file manager closed")
 	}
 	if !strings.Contains(m2.msg, "as you left it") {
 		t.Fatalf("message = %q", m2.msg)
 	}
 }
 
-// A project with no file tabs still opens again, with the file manager.
-func TestReopenLastProjectOnly(t *testing.T) {
+// A folder with no file tabs still opens again, with the file manager.
+func TestReopenLastFolderOnly(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
 	m, _ := NewModel(dir, 0)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m.saveLastOpen()
 	saved, _ := os.ReadFile(lastOpenPath())
-	if want := "project " + dir + "\ntree\n"; string(saved) != want {
+	if want := "root " + dir + "\ntree\n"; string(saved) != want {
 		t.Fatalf("last-open file:\n%s\nwant:\n%s", saved, want)
 	}
 	releaseSession()
@@ -1363,7 +1363,7 @@ func TestReopenLastProjectOnly(t *testing.T) {
 	m2.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m2.startSession("", 0, false)
 	if m2.tree == nil || m2.tree.root != dir || !m2.showTree || !m2.treeFocus {
-		t.Fatal("the project should be open again in the file manager")
+		t.Fatal("the folder should be open again in the file manager")
 	}
 	if !strings.Contains(m2.msg, "folder") {
 		t.Fatalf("message = %q", m2.msg)
@@ -1821,4 +1821,24 @@ func TestBlockJumpsPairs(t *testing.T) {
 	want(t, m, m.buf.Text(), Pos{5, 2})
 	press(m, "alt+up")
 	want(t, m, m.buf.Text(), Pos{1, 2})
+}
+
+// A session saved before the rename says "project" for the file manager's
+// folder: it still opens again.
+func TestReopenOldProjectLine(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "data"))
+	m, _ := NewModel(dir, 0)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.saveLastOpen()
+	if err := os.WriteFile(lastOpenPath(), []byte("project "+dir+"\ntree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	releaseSession()
+	m2, _ := NewModel("", 0)
+	m2.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m2.startSession("", 0, false)
+	if m2.tree == nil || m2.tree.root != dir || !m2.showTree {
+		t.Fatal("an old \"project\" line should still open the folder again")
+	}
 }

@@ -65,7 +65,7 @@ func (m *Model) askName() tea.Cmd {
 }
 
 // nameEntered turns what was typed into a path. A plain name (or sub/name)
-// goes in the folder for its ending (homeFor); ./name goes in the project or
+// goes in the folder for its ending (homeFor); ./name goes in the session's folder or
 // start folder; ~/… and /… are used as typed.
 func (m *Model) nameEntered(value string) tea.Cmd {
 	value = strings.TrimSpace(value)
@@ -104,7 +104,7 @@ func (m *Model) nameEntered(value string) tea.Cmd {
 	return m.saveAs(path)
 }
 
-// baseDir is where ./names go: the project folder, else where sy started.
+// baseDir is where ./names go: the session's folder, else where sy started.
 func (m *Model) baseDir() string {
 	if m.tree != nil {
 		return m.tree.root

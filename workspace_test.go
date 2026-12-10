@@ -123,10 +123,10 @@ func TestSessionInUse(t *testing.T) {
 // sy FOLDER goes on with the folder's session, or makes one for it.
 func TestSessionForFolder(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	dir := projectDir(t)
+	dir := folderDir(t)
 	m := start(t, dir, false)
 	first := runDir
-	if m.project == nil || m.project.dir != dir || !m.showTree {
+	if m.folder == nil || m.folder.dir != dir || !m.showTree {
 		t.Fatal("sy FOLDER should give the new session that folder")
 	}
 	m.openPath(filepath.Join(dir, "loose.txt"))

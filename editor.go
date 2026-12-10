@@ -111,11 +111,11 @@ type Model struct {
 	showTree   bool
 	treeFocus  bool
 	treeTarget string
-	treeArm    string // "right <path>" or "left <path>": the first of two presses (project.go)
+	treeArm    string // "right <path>" or "left <path>": the first of two presses (session_folder.go)
 
-	// the folder open as a project, and how to undo opening it (project.go)
-	project  *project
-	projUndo *projectUndo
+	// the session's folder, and how to undo opening it (session_folder.go)
+	folder     *sessFolder
+	folderUndo *sessFolderUndo
 
 	picker *picker // the Alt+Shift+S list
 
@@ -578,8 +578,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if cmd, done := m.altAltKey(msg.Key()); done {
 			return cmd // Alt tapped twice, then B: brick mode (tabmode.go)
 		}
-		if m.undoProjectKey(keyName(msg.Key())) {
-			return nil // Left straight after opening a project undoes it (project.go)
+		if m.undoFolderKey(keyName(msg.Key())) {
+			return nil // Left straight after opening a folder undoes it (session_folder.go)
 		}
 		if !m.eatEnterAt.IsZero() {
 			// Enter chose a tab: a second Enter straight after is not typed.
@@ -640,11 +640,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				return tea.Batch(m.designFrameCmd(), m.designSaveCmd())
 			}
 			// In Text mode AltGr+P is panels (panes.go, above); the file manager keeps its own.
-			treeHas := m.treeFocus && m.showTree && m.tree != nil
-			menuOpen := m.inManager() && m.mgr != nil && m.mgr.menu != nil
-			if m.mode != 0 && !m.inDesign() && !treeHas && !menuOpen && m.learn == nil && m.prompt == pNone {
-				return m.openNewProject() // newproject.go
-			}
 		case "ł", "altgr+l":
 			if m.inDesign() && m.learn == nil && !m.help {
 				m.designLayoutKey() // in Design mode AltGr+L is the chosen shape's next layout

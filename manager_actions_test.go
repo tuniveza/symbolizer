@@ -345,3 +345,20 @@ func TestManagerMenuNewProjectWhileSearching(t *testing.T) {
 		t.Fatalf("starts on %d, not the first category", mn.sel)
 	}
 }
+
+// AltGr+P no longer makes a new project (sy has sessions, not projects):
+// outside Text and Design mode it does nothing.
+func TestAltGrPNoNewProject(t *testing.T) {
+	m, root, ran := mgActionsTest(t)
+	os.MkdirAll(filepath.Join(root, "pj"), 0o755)
+	for _, md := range []int{diaryMode, managerMode} {
+		m.mode = md
+		m.Update(tea.KeyPressMsg(tea.Key{Code: 'þ', Text: "þ"})) // AltGr+P on a UK keyboard
+		m.altGr.down = true                                      // kitty says AltGr is held and sends a plain p
+		press(m, "p")
+		m.altGr.down = false
+		if m.mode != md || (m.mgr != nil && m.mgr.menu != nil) || len(*ran) != 0 {
+			t.Fatalf("AltGr+P in mode %d: now mode %d, ran %d", md, m.mode, len(*ran))
+		}
+	}
+}

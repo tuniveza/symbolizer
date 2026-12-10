@@ -77,7 +77,7 @@ func main() {
 		os.Exit(1)
 	}
 	m.startSession(path, line, fresh) // sessions stay open until AltGr+S, Q closes them (workspace.go)
-	if tabs && m.tree != nil && m.openProject(m.tree.root, pickText) {
+	if tabs && m.tree != nil && m.openSessFolder(m.tree.root, pickText) {
 		m.closeTree()
 	}
 	if startMode != 0 {
