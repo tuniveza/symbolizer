@@ -52,9 +52,10 @@ type readState struct {
 
 	panel, focus bool // Text mode: the reader panel is open / has the keys (read_panel.go)
 
-	ox, oy    int       // where the reader was drawn last, on the screen
-	hits      []readHit // what the mouse can click there (read_mouse.go)
-	lastClick time.Time // for a double click on a PDF
+	ox, oy    int        // where the reader was drawn last, on the screen
+	body      readBodyAt // where its page was drawn, for a click on a contents line (read_index.go)
+	hits      []readHit  // what the mouse can click there (read_mouse.go)
+	lastClick time.Time  // for a double click on a PDF
 }
 
 func (m *Model) inRead() bool { return m.mode == readMode }
@@ -391,6 +392,7 @@ func (m *Model) readViewer(d *readDoc, w, h int, focus bool) []string {
 		seg{text: right, fg: cDim, bg: bar, w: max(w-titleW-4, 0), right: true})
 	out := []string{mgPad(mgFit2(head, w), w, bar)}
 
+	m.read.body = readBodyAt{x: m.read.ox, y: m.read.oy + 1, w: w, h: bodyH}
 	body := m.readBody(d, w, bodyH)
 	out = append(out, body...)
 

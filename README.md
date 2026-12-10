@@ -154,6 +154,7 @@ A board you build with text: shapes with pictures, pages, notes, cabinets, drawe
 | **Learn** | **AltGr + L**: how to write the language you're in, today. |
 | **Sessions** | Text with no name is kept anyway, and given a name from what it says. |
 | **Build and run** | **F5** or **AltGr + B** in Text mode: builds the project with its own `make.sh` and runs it in a window over the code. Works for every language a new project can be. |
+| **Read** | Every PDF on the computer, on shelves. **AltGr + R** opens the reader beside the code. Click a line on a contents page to go to that page: the book's printed number is matched to the PDF's own page. |
 | **Micro** | **Alt + Space**: a small panel with a stopwatch, a pomodoro, a timer and a tally, all in words ("four minutes and twelve seconds"). The stopwatch says each minute that goes by. |
 
 <div align="center">

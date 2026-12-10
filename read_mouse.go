@@ -164,6 +164,9 @@ func (m *Model) readClick(ms tea.Mouse) tea.Cmd {
 	}
 	h, ok := r.hitAt(ms.X, ms.Y)
 	if !ok {
+		if cmd, on := m.readIndexClick(ms.X, ms.Y); on {
+			return cmd // a line of a contents page: go where it points (read_index.go)
+		}
 		return nil
 	}
 	if h.act == "close" {

@@ -468,6 +468,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.blurred = true
 		m.keys = keyMode{} // keys let go in another window are never reported
 		return nil
+	case readJumpMsg:
+		return m.readJumped(msg) // read_index.go
 	case microTickMsg:
 		return m.microTick(msg) // micro.go
 	case minuteTick:

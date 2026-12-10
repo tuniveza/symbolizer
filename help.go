@@ -240,6 +240,7 @@ var helpGroups = []helpGroup{
 		{"PgDn / PgUp", "next / last page (Space reads on: down the page, then the next)"},
 		{"Tab", "Picture (full colour, kitty) · Colour (drawn with text) · Words (its text, coloured)"},
 		{"Z  ·  digits + Enter", "whole page or full width  ·  go to that page"},
+		{"click a contents line", "go to the page it points to (its number at the end; the PDF's own page is found). Works beside the code too"},
 		{"AltGr + R  (¶)", "in Text mode: the reader beside the code. Again: the keys to it, then closes it"},
 		{"  Esc · Alt + PgDn / PgUp", "  keys back to the code · turn its pages while you type"},
 		{"  mouse", "  click a PDF to choose it, double-click to read it · the buttons on the bottom row · the wheel scrolls"},
