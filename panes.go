@@ -36,17 +36,15 @@ type paneNode struct {
 
 type paneSet struct {
 	root, focus *paneNode
-	mode        string    // "" · "wait" (after AltGr+P) · "move" · "resize" · "grab"
-	at          time.Time // the last key in the mode
+	mode        string // "" · "panel" (panel mode, after AltGr+P) · "resize" · "grab"
+	back        string // the mode resize or grab goes back to: "panel" or ""
 }
 
 type rect struct{ x, y, w, h int }
 
 const (
-	paneMoveIdle = 2 * time.Second // arrows left alone this long: moving ends
-	paneWaitIdle = 4 * time.Second // AltGr+P with nothing after it, or resizing left alone
-	paneMinW     = 12
-	paneMinH     = 4
+	paneMinW = 12
+	paneMinH = 4
 )
 
 type paneTick struct{}
@@ -250,14 +248,12 @@ func (m *Model) paneHeader(n *paneNode, name string, w int) string {
 	text := " " + mark + name
 	if focus {
 		switch m.panes.mode {
-		case "wait":
-			text += "   N new · Q close · arrows go · R resize · Shift grabs · P done"
-		case "move":
-			text += "   arrows: go to a panel · P done"
+		case "panel":
+			text += "   PANEL MODE  N new · Q close · arrows go · Shift+arrows move · R resize · G grab · Esc done"
 		case "resize":
-			text += "   resizing: arrows move the edge · P done"
+			text += "   resizing: arrows move the edge · R or P done"
 		case "grab":
-			text += "   grabbed: arrows move it · P leaves it here"
+			text += "   grabbed: arrows move it · G or P leaves it here"
 		}
 	}
 	s := sgr(fg, bg, focus, false, false) + text
@@ -423,9 +419,18 @@ func (m *Model) grabMove(d string) {
 
 // ---- keys --------------------------------------------------------------------------------
 
-// paneKey handles AltGr+P and the keys after it. done is false when the
-// key is not a panel key (a mode it ended still lets the key through).
+// paneHelp is what the keys do in panel mode.
+const paneHelp = "Panel mode: N new · Q close · arrows go · Shift+arrows move it · R resize · G grab · Esc leaves"
+
+// paneKey handles AltGr+P and the keys in panel mode. AltGr+P turns panel
+// mode on, and it stays on (keys are not typed) until Esc, P, Enter or
+// AltGr+P again. R (resize) and G (grab) are modes inside it: R, G, P,
+// Enter or Esc go back to panel mode. done is false when the key is not a
+// panel key.
 func (m *Model) paneKey(k tea.Key) (tea.Cmd, bool) {
+	if m.mode != 0 && m.panes != nil && m.panes.mode != "" {
+		m.panes.mode, m.panes.back = "", "" // panels are Text mode only
+	}
 	if m.mode != 0 || m.help || m.prompt != pNone || m.picker != nil || m.modesOpen || m.themeOpen ||
 		m.learn != nil || m.tabMode || m.sessionOpen || (m.treeFocus && m.showTree && m.tree != nil) {
 		return nil, false
@@ -436,11 +441,12 @@ func (m *Model) paneKey(k tea.Key) (tea.Cmd, bool) {
 	mode := ""
 	if p != nil {
 		mode = p.mode
-		if idle := time.Since(p.at); mode == "move" && idle > paneMoveIdle || (mode == "wait" || mode == "resize") && idle > paneWaitIdle {
-			p.mode, mode = "", ""
-		}
 	}
 	arrow := map[rune]string{tea.KeyLeft: "left", tea.KeyRight: "right", tea.KeyUp: "up", tea.KeyDown: "down"}[k.Code]
+	shiftArrow := ""
+	if k.Mod == tea.ModShift {
+		shiftArrow = arrow
+	}
 	if k.Mod&(tea.ModCtrl|tea.ModAlt|tea.ModShift) != 0 {
 		arrow = ""
 	}
@@ -455,101 +461,110 @@ func (m *Model) paneKey(k tea.Key) (tea.Cmd, bool) {
 				letter = 'q'
 			case '¶':
 				letter = 'r'
+			case 'ŋ':
+				letter = 'g'
 			}
+		}
+		if letter >= 'A' && letter <= 'Z' {
+			letter += 'a' - 'A'
 		}
 	}
 	setMode := func(s string) {
 		if m.panes == nil {
-			return
-		}
-		m.panes.mode, m.panes.at = s, time.Now()
-	}
-	switch {
-	case grabP:
-		if mode == "grab" {
-			setMode("")
-			m.say("Panel left here.")
-			return nil, true
-		}
-		if !m.panesOn() {
-			m.say("Only one panel to grab. AltGr+P, then N makes another.")
-			return nil, true
-		}
-		setMode("grab")
-		m.say("Panel grabbed: the arrows move it. P leaves it there.")
-		return nil, true
-	case altP && mode == "":
-		if m.panes == nil {
 			leaf := &paneNode{tab: m.tabs[m.cur]}
 			m.panes = &paneSet{root: leaf, focus: leaf}
 		}
-		setMode("wait")
-		m.say("Panels: N new · Q close · arrows go to a panel · R resize · AltGr+Shift+P grabs · P done.")
-		return paneTickCmd(), true
+		m.panes.mode = s
+	}
+	leave := func() {
+		setMode("")
+		m.panes.back = ""
+		m.dropLonePane()
+		m.say("Panel mode off.")
+	}
+	inner := func(s, msg string) { // resize or grab, from panel mode or (grab) from outside
+		if !m.panesOn() {
+			m.say("Only one panel. N makes another.")
+			return
+		}
+		back := mode
+		if back != "panel" {
+			back = ""
+		}
+		setMode(s)
+		m.panes.back = back
+		m.say(msg)
+	}
+	back := func() { // out of resize or grab
+		b := m.panes.back
+		setMode(b)
+		m.panes.back = ""
+		if b == "" {
+			m.dropLonePane()
+			m.say("Panel left here.")
+		} else {
+			m.say(paneHelp)
+		}
+	}
+	switch {
+	case grabP && mode == "grab":
+		back()
+		return nil, true
+	case grabP:
+		inner("grab", "Panel grabbed: the arrows move it. G or P leaves it there.")
+		return nil, true
+	case altP && mode == "":
+		setMode("panel")
+		m.say(paneHelp)
+		return nil, true
 	case mode == "":
 		return nil, false
 	}
-	// a panel mode is on
-	if altP || letter == 'p' || k.Code == tea.KeyEscape || k.Code == tea.KeyEnter {
-		if mode == "grab" {
-			m.say("Panel left here.")
-		} else {
-			m.msg = ""
-		}
-		setMode("")
-		m.dropLonePane()
-		return nil, true
-	}
+	done := altP || letter == 'p' || k.Code == tea.KeyEscape || k.Code == tea.KeyEnter
 	switch mode {
-	case "wait":
+	case "panel":
 		switch {
+		case done:
+			leave()
 		case letter == 'n':
-			setMode("")
 			m.newPane()
-			return nil, true
 		case letter == 'q':
-			setMode("")
 			m.closePane()
-			return nil, true
+			setMode("panel") // panel mode stays on, even with one panel left
 		case letter == 'r':
-			if !m.panesOn() {
-				setMode("")
-				m.say("Only one panel: nothing to resize. AltGr+P, then N makes another.")
-				return nil, true
-			}
-			setMode("resize")
-			m.say("Resize: the arrows move this panel's edge. P when done.")
-			return nil, true // the tick from AltGr+P goes on while a mode is on
+			inner("resize", "Resize: the arrows move this panel's edge. R or P when done.")
+		case letter == 'g':
+			inner("grab", "Panel grabbed: the arrows move it. G or P leaves it there.")
 		case arrow != "":
-			setMode("move")
 			m.paneGo(arrow)
-			return nil, true
-		}
-	case "move":
-		if arrow != "" {
-			setMode("move")
-			m.paneGo(arrow)
-			return nil, true
+		case shiftArrow != "":
+			if m.panesOn() {
+				m.grabMove(shiftArrow)
+			} else {
+				m.say("Only one panel. N makes another.")
+			}
+		case k.Code == tea.KeyIsoLevel3Shift || k.Mod != 0 && k.Text == "":
+			// AltGr or another modifier on its own: nothing
+		default:
+			m.say(paneHelp) // other keys are not typed in panel mode
 		}
 	case "resize":
-		if arrow != "" {
-			setMode("resize")
+		switch {
+		case done || letter == 'r':
+			back()
+		case arrow != "":
 			m.resizePane(arrow)
 			m.ensureVisible()
-			return nil, true
 		}
 	case "grab":
-		if arrow != "" {
-			setMode("grab")
+		switch {
+		case done || letter == 'g':
+			back()
+		case arrow != "":
 			m.grabMove(arrow)
-			return nil, true
 		}
-		return nil, true // grabbed: other keys wait until P leaves it
 	}
-	// any other key ends the mode and does what it always does
-	setMode("")
-	m.dropLonePane()
-	return nil, false
+	return nil, true
 }
 
 // paneGo gives the keys to the panel in direction d.
@@ -573,22 +588,8 @@ func (m *Model) dropLonePane() {
 	}
 }
 
-// paneTicked ends a mode whose keys were left alone, and keeps ticking
-// while one is on.
-func (m *Model) paneTicked() tea.Cmd {
-	p := m.panes
-	if p == nil || p.mode == "" || p.mode == "grab" {
-		return nil
-	}
-	idle := time.Since(p.at)
-	if p.mode == "move" && idle > paneMoveIdle || p.mode != "move" && idle > paneWaitIdle {
-		p.mode = ""
-		m.msg = ""
-		m.dropLonePane()
-		return nil
-	}
-	return paneTickCmd()
-}
+// paneTicked: panel modes stay on until left, so a tick does nothing now.
+func (m *Model) paneTicked() tea.Cmd { return nil }
 
 // paneClick gives the keys to the panel clicked in. It says whether the
 // click was on a panel's header row (nothing else happens for it).

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -70,15 +69,16 @@ func TestSessionKeys(t *testing.T) {
 
 	altGrS(m)
 	screen := ansi.Strip(m.View().Content)
-	if !m.sessionOpen || !strings.Contains(screen, "Session: session from") || !strings.Contains(screen, "Files open  1") ||
-		!strings.Contains(screen, "N new session") {
+	if !m.sessionOpen || !strings.Contains(screen, "Session mode · session from") || !strings.Contains(screen, "Files open  1") ||
+		!strings.Contains(screen, "Esc / S leave") {
 		t.Fatalf("AltGr+S should show the session:\n%s", screen)
 	}
 	press(m, "n")
-	if m.sessionOpen || runDir == first || !sessionIsOpen(first) || !m.blankDraft() {
+	if !m.sessionOpen || runDir == first || !sessionIsOpen(first) || !m.blankDraft() {
 		t.Fatalf("N: session %s, box %v, first open %v", runDir, m.sessionOpen, sessionIsOpen(first))
 	}
 	second := runDir
+	press(m, "esc")
 	typeStr(m, "second")
 	runSave(m)
 
@@ -86,11 +86,10 @@ func TestSessionKeys(t *testing.T) {
 	altGrS(m)
 	press(m, "down")
 	press(m, "enter")
-	if runDir != first || m.buf.Path != file || !sessionIsOpen(second) {
-		t.Fatalf("going back: session %s, on %s", runDir, m.buf.Path)
+	if runDir != first || m.buf.Path != file || !sessionIsOpen(second) || !m.sessionOpen {
+		t.Fatalf("going back: session %s, on %s, box %v", runDir, m.buf.Path, m.sessionOpen)
 	}
 	// Q closes it (its folder has nothing of its own: it goes); the other comes up
-	altGrS(m)
 	press(m, "q")
 	if runDir != second || sessionIsOpen(first) || fileExists(first) || string(m.buf.Lines[0]) != "second" {
 		t.Fatalf("Q: session %s, first open %v, text %q, msg %q", runDir, sessionIsOpen(first), string(m.buf.Lines[0]), m.msg)
@@ -98,11 +97,18 @@ func TestSessionKeys(t *testing.T) {
 	if !fileExists(file) {
 		t.Fatal("closing a session must never touch its files")
 	}
-	// AltGr+S again closes the box; Esc does too
-	altGrS(m)
+	// AltGr+S again closes the box; S and Esc do too
+	if !m.sessionOpen {
+		t.Fatal("session mode should stay on after Q")
+	}
 	altGrS(m)
 	if m.sessionOpen {
-		t.Fatal("AltGr+S twice should close the box")
+		t.Fatal("AltGr+S again should close the box")
+	}
+	altGrS(m)
+	press(m, "s")
+	if m.sessionOpen || string(m.buf.Lines[0]) != "second" {
+		t.Fatal("S should close the box and not be typed")
 	}
 }
 
@@ -152,6 +158,7 @@ func TestPanels(t *testing.T) {
 	if m.paneCount() != 2 || !m.panes.root.side || m.blankDraft() == false {
 		t.Fatalf("AltGr+P, N: %d panels, side %v", m.paneCount(), m.panes != nil && m.panes.root.side)
 	}
+	press(m, "esc")
 	m.openPath(b) // the new panel's blank tab gives way to b
 	view := m.View().Content
 	screen := ansi.Strip(view)
@@ -163,48 +170,54 @@ func TestPanels(t *testing.T) {
 			t.Fatalf("row %d is %d wide, want 100: %q", i, w, ansi.Strip(row))
 		}
 	}
-	// AltGr+P, Left: the left panel has the keys; more arrows keep going
+	// AltGr+P turns panel mode on; it stays on through many keys
 	altGrP(m)
 	press(m, "left")
-	if m.buf.Path != a || m.panes.mode != "move" {
-		t.Fatalf("AltGr+P, Left: on %s, mode %q", m.buf.Path, m.panes.mode)
+	if m.buf.Path != a || m.panes.mode != "panel" {
+		t.Fatalf("panel mode, Left: on %s, mode %q", m.buf.Path, m.panes.mode)
 	}
 	press(m, "right")
-	if m.buf.Path != b {
-		t.Fatalf("Right in move mode: on %s", m.buf.Path)
-	}
-	// left alone for a while, moving ends and arrows move the cursor again
-	m.panes.at = time.Now().Add(-3 * time.Second)
-	m.Update(paneTick{})
-	if m.panes.mode != "" {
-		t.Fatal("moving should end when the arrows are left alone")
+	press(m, "x") // not typed in panel mode
+	if m.buf.Path != b || m.panes.mode != "panel" || string(m.buf.Lines[0]) != "bravo" {
+		t.Fatalf("Right, x in panel mode: on %s, mode %q, text %q", m.buf.Path, m.panes.mode, string(m.buf.Lines[0]))
 	}
 	press(m, "left")
-	if m.buf.Path != b {
-		t.Fatal("after moving ended, Left should move the cursor, not the panel")
-	}
-	// P ends moving at once
-	altGrP(m)
-	press(m, "left")
-	press(m, "p")
-	if m.panes.mode != "" || m.buf.Path != a || string(m.buf.Lines[0]) != "alpha" {
-		t.Fatalf("P should end moving (mode %q) and not be typed (%q)", m.panes.mode, string(m.buf.Lines[0]))
-	}
-	// AltGr+P, R, Right: the edge moves right
-	altGrP(m)
+	// R, Right, Right, R: the edge moves right, and panel mode is still on
 	press(m, "r")
 	press(m, "right")
 	press(m, "right")
-	press(m, "p")
-	if r := m.panes.root.ratio; r < 0.59 || r > 0.61 {
-		t.Fatalf("resize: ratio %.2f, want 0.60", r)
+	press(m, "r")
+	if r := m.panes.root.ratio; r < 0.59 || r > 0.61 || m.panes.mode != "panel" {
+		t.Fatalf("resize: ratio %.2f (want 0.60), mode %q", r, m.panes.mode)
 	}
-	// AltGr+Shift+P, Right: the panel (a) moves right, swapping with b; P leaves it
+	// Shift+Right: the panel (a) moves right, swapping with b
+	press(m, "shift+right")
+	if m.panes.root.b.tab.buf.Path != a || m.panes.root.a.tab.buf.Path != b || m.panes.focus != m.panes.root.b || m.buf.Path != a {
+		t.Fatalf("Shift+Right: left %s right %s", m.panes.root.a.tab.buf.Path, m.panes.root.b.tab.buf.Path)
+	}
+	press(m, "shift+left")
+	press(m, "g") // G grabs, arrows move it, G leaves it
+	press(m, "right")
+	press(m, "g")
+	if m.panes.root.b.tab.buf.Path != a || m.panes.mode != "panel" {
+		t.Fatalf("G, Right, G: right %s, mode %q", m.panes.root.b.tab.buf.Path, m.panes.mode)
+	}
+	// Esc leaves panel mode: arrows move the cursor again
+	press(m, "esc")
+	if m.panes.mode != "" {
+		t.Fatalf("Esc should leave panel mode: %q", m.panes.mode)
+	}
+	press(m, "left")
+	if m.buf.Path != a {
+		t.Fatal("after panel mode, Left should move the cursor, not the panel")
+	}
+	// AltGr+Shift+P from outside grabs; P leaves it and panel mode stays off
 	altGrShiftP(m)
+	press(m, "left")
 	press(m, "right")
 	press(m, "p")
-	if m.panes.root.b.tab.buf.Path != a || m.panes.root.a.tab.buf.Path != b || m.panes.focus != m.panes.root.b || m.buf.Path != a {
-		t.Fatalf("grab: left %s right %s", m.panes.root.a.tab.buf.Path, m.panes.root.b.tab.buf.Path)
+	if m.panes.mode != "" || m.panes.root.b.tab.buf.Path != a || string(m.buf.Lines[0]) != "alpha" {
+		t.Fatalf("grab from outside: mode %q, right %s", m.panes.mode, m.panes.root.b.tab.buf.Path)
 	}
 	// kept with the session
 	m.saveLastOpen()
@@ -216,11 +229,20 @@ func TestPanels(t *testing.T) {
 	if m.paneCount() != 2 || m.buf.Path != a || m.panes.root.a.tab.buf.Path != b {
 		t.Fatalf("panels after a restart: %d, on %s", m.paneCount(), m.buf.Path)
 	}
-	// AltGr+P, Q closes this panel; its file stays open as a tab
+	// AltGr+P, Q closes this panel; its file stays open as a tab; N, N make two more
 	altGrP(m)
 	press(m, "q")
-	if m.paneCount() != 1 || m.panesOn() || m.findTab(a) < 0 || m.findTab(b) < 0 {
+	if m.paneCount() != 1 || m.panesOn() || m.findTab(a) < 0 || m.findTab(b) < 0 || m.panes.mode != "panel" {
 		t.Fatalf("AltGr+P, Q: %d panels, tabs %q", m.paneCount(), tabPaths(m))
+	}
+	press(m, "n")
+	press(m, "n")
+	if m.paneCount() != 3 {
+		t.Fatalf("N, N in panel mode: %d panels", m.paneCount())
+	}
+	altGrP(m) // AltGr+P again leaves panel mode
+	if m.panes.mode != "" {
+		t.Fatalf("AltGr+P again: mode %q", m.panes.mode)
 	}
 }
 
@@ -234,8 +256,8 @@ func TestPanelBlankTabGoes(t *testing.T) {
 	if len(m.tabs) != 2 {
 		t.Fatalf("a new panel brings a new tab: %d", len(m.tabs))
 	}
-	altGrP(m)
-	press(m, "q")
+	press(m, "q") // still in panel mode
+	press(m, "esc")
 	if len(m.tabs) != 1 || string(m.buf.Lines[0]) != "keep" {
 		t.Fatalf("closing the blank panel: %d tabs, text %q", len(m.tabs), string(m.buf.Lines[0]))
 	}
@@ -246,8 +268,7 @@ func TestPanelBlankTabGoes(t *testing.T) {
 	if m.panes.root.side {
 		t.Fatal("on a tall window the new panel should go below")
 	}
-	altGrP(m)
-	press(m, "up")
+	press(m, "up") // still in panel mode
 	if m.buf.Path == "" && string(m.buf.Lines[0]) != "keep" {
 		t.Fatal("Up should go to the panel above")
 	}
@@ -272,6 +293,7 @@ func TestAltGrHeldKeys(t *testing.T) {
 	if m.paneCount() != 2 {
 		t.Fatalf("AltGr held + p, then n: %d panels", m.paneCount())
 	}
+	press(m, "esc")
 	hold('p', tea.ModShift)
 	if m.panes.mode != "grab" {
 		t.Fatalf("AltGr + Shift + p should grab: mode %q", m.panes.mode)

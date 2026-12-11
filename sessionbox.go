@@ -12,10 +12,12 @@ import (
 // The AltGr+S box (workspace.go): this session and what is in it, the other
 // open sessions to go to, and the two session keys.
 //
+// It is session mode: it stays open after each key, until Esc, S or
+// AltGr+S again (or Enter on this session).
+//
 //	N           a new session (this one stays open)
 //	Q           close this session
 //	Up / Down   choose another open session · Enter goes to it
-//	Esc or AltGr+S again   close the box
 
 // isAltGrS: AltGr+S (it types ß on a UK keyboard).
 func (m *Model) isAltGrS(k tea.Key) bool {
@@ -42,23 +44,29 @@ func (m *Model) sessionKey(k tea.Key) (tea.Cmd, bool) {
 			letter = 'q'
 		}
 	}
+	plain := k.Mod&(tea.ModCtrl|tea.ModAlt) == 0
 	switch {
-	case m.isAltGrS(k) || k.Code == tea.KeyEscape:
+	case m.isAltGrS(k) || k.Code == tea.KeyEscape || plain && (letter == 's' || letter == 'S'):
 		m.sessionOpen = false
-	case k.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && letter == 'n':
-		m.sessionOpen = false
+	case plain && letter == 'n':
 		m.newSession()
-	case k.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && letter == 'q':
-		m.sessionOpen = false
+		m.sessionSel = 0
+		m.saveLastOpen()
+	case plain && letter == 'q':
 		m.quitSession()
+		m.sessionSel = 0
+		m.saveLastOpen()
 	case k.Code == tea.KeyUp:
 		m.sessionSel = max(0, m.sessionSel-1)
 	case k.Code == tea.KeyDown:
 		m.sessionSel = min(len(others), m.sessionSel+1)
 	case k.Code == tea.KeyEnter:
-		m.sessionOpen = false
 		if m.sessionSel > 0 && m.sessionSel <= len(others) {
-			m.switchSession(others[m.sessionSel-1])
+			m.switchSession(others[m.sessionSel-1]) // session mode stays on
+			m.sessionSel = 0
+			m.saveLastOpen()
+		} else {
+			m.sessionOpen = false // Enter on this session: done
 		}
 	}
 	return nil, true
@@ -96,7 +104,7 @@ func (m *Model) sessionBox() string {
 		started = when(t)
 	}
 	lines := []string{
-		glowText("◆ Session: "+sessionName(runDir), cBG),
+		glowText("◆ Session mode · "+sessionName(runDir), cBG),
 		"",
 		text(fmt.Sprintf("  Started     %s", started)),
 		text(fmt.Sprintf("  Folder      %s", folder)),
@@ -134,7 +142,7 @@ func (m *Model) sessionBox() string {
 		lines = append(lines, mark(i+1)+text(sessionName(d))+dim(facts))
 	}
 	lines = append(lines, "",
-		key("N")+dim(" new session   ")+key("Q")+dim(" close this session   ")+
-			key("Up / Down, Enter")+dim(" go to another   ")+key("Esc")+dim(" close"))
+		key("N")+dim(" new  ")+key("Q")+dim(" close this one  ")+
+			key("↑↓ Enter")+dim(" go to another  ")+key("Esc / S")+dim(" leave"))
 	return stHelpBox.Width(min(m.width-2, 92)).Render(strings.Join(lines, "\n"))
 }
