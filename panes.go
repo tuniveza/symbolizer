@@ -249,7 +249,7 @@ func (m *Model) paneHeader(n *paneNode, name string, w int) string {
 	if focus {
 		switch m.panes.mode {
 		case "panel":
-			text += "   PANEL MODE  N new · Q close · arrows go · Shift+arrows move · R resize · G grab · Esc done"
+			text += "   PANEL MODE  Alt+arrows go · Shift+arrows move · N new · Q close · R resize · G grab · Esc done"
 		case "resize":
 			text += "   resizing: arrows move the edge · R or P done"
 		case "grab":
@@ -404,23 +404,60 @@ func (m *Model) resizePane(d string) {
 	m.say("No panels " + way + " here to resize. Up and Down, or Left and Right, may.")
 }
 
-// grabMove swaps the panel with the keys with the one in direction d; the
-// keys stay with it.
+// grabMove moves the panel with the keys that way: it swaps places with the
+// panel next to it there, or, with no panel there, goes to that side of the
+// whole window (two panels one above the other: Shift+Left puts this one
+// on the left, beside the other).
 func (m *Model) grabMove(d string) {
-	o := m.paneToward(d)
-	if o == nil {
-		m.say("No panel that way.")
+	if o := m.paneToward(d); o != nil {
+		f := m.panes.focus
+		f.tab, o.tab = o.tab, f.tab
+		m.panes.focus = o
 		return
 	}
-	f := m.panes.focus
-	f.tab, o.tab = o.tab, f.tab
-	m.panes.focus = o
+	p := m.panes
+	n := p.focus
+	side := d == "left" || d == "right"
+	first := d == "left" || d == "up"
+	if r := p.root; n.parent == r && r.side == side && (r.a == n) == first {
+		m.say("This panel is already at that side.")
+		return
+	}
+	area := m.paneArea()
+	if side && area.w < 2*paneMinW+1 || !side && area.h < 2*paneMinH {
+		m.sayErr("No room to put a panel at that side.")
+		return
+	}
+	// take it out: the panel beside it takes the split's place
+	parent := n.parent
+	other := parent.a
+	if other == n {
+		other = parent.b
+	}
+	*parent = paneNode{tab: other.tab, side: other.side, ratio: other.ratio, a: other.a, b: other.b, parent: parent.parent}
+	if parent.a != nil {
+		parent.a.parent, parent.b.parent = parent, parent
+	}
+	// and put it at that side of the whole window
+	root := p.root
+	rest := &paneNode{tab: root.tab, side: root.side, ratio: root.ratio, a: root.a, b: root.b}
+	if rest.a != nil {
+		rest.a.parent, rest.b.parent = rest, rest
+	}
+	*root = paneNode{side: side, ratio: 0.5}
+	if first {
+		root.a, root.b = n, rest
+	} else {
+		root.a, root.b = rest, n
+	}
+	n.parent, rest.parent = root, root
+	m.ensureVisible()
 }
 
 // ---- keys --------------------------------------------------------------------------------
 
 // paneHelp is what the keys do in panel mode.
-const paneHelp = "Panel mode: N new · Q close · arrows go · Shift+arrows move it · R resize · G grab · Esc leaves"
+const paneHelp = "Panel mode: Alt+arrows go to a panel · Shift+arrows move this one · N new · Q close · R resize · G grab · Esc leaves"
 
 // paneKey handles AltGr+P and the keys in panel mode. AltGr+P turns panel
 // mode on, and it stays on (keys are not typed) until Esc, P, Enter or
@@ -443,9 +480,12 @@ func (m *Model) paneKey(k tea.Key) (tea.Cmd, bool) {
 		mode = p.mode
 	}
 	arrow := map[rune]string{tea.KeyLeft: "left", tea.KeyRight: "right", tea.KeyUp: "up", tea.KeyDown: "down"}[k.Code]
-	shiftArrow := ""
+	shiftArrow, altArrow := "", ""
 	if k.Mod == tea.ModShift {
 		shiftArrow = arrow
+	}
+	if k.Mod == tea.ModAlt {
+		altArrow = arrow
 	}
 	if k.Mod&(tea.ModCtrl|tea.ModAlt|tea.ModShift) != 0 {
 		arrow = ""
@@ -537,6 +577,8 @@ func (m *Model) paneKey(k tea.Key) (tea.Cmd, bool) {
 			inner("grab", "Panel grabbed: the arrows move it. G or P leaves it there.")
 		case arrow != "":
 			m.paneGo(arrow)
+		case altArrow != "":
+			m.paneGo(altArrow) // Alt+arrows: go to the panel that way
 		case shiftArrow != "":
 			if m.panesOn() {
 				m.grabMove(shiftArrow)

@@ -304,3 +304,63 @@ func TestAltGrHeldKeys(t *testing.T) {
 		t.Fatalf("grab then AltGr+P: mode %q", m.panes.mode)
 	}
 }
+
+// Panel mode: Alt+arrows go to a panel; Shift+arrows move this one, to any
+// side of the window when no panel is there.
+func TestPanelAltGoShiftMove(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	m := start(t, "", true)
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 40}) // tall: new panels go below
+	altGrP(m)
+	press(m, "n")
+	if m.paneCount() != 2 || m.panes.root.side || m.panes.focus != m.panes.root.b {
+		t.Fatal("N on a tall window: the new panel should be below and have the keys")
+	}
+	moved := m.panes.focus.tab
+	press(m, "alt+up")
+	if m.panes.focus != m.panes.root.a || m.panes.mode != "panel" {
+		t.Fatalf("Alt+Up should go to the top panel (mode %q)", m.panes.mode)
+	}
+	press(m, "alt+down")
+	// Shift+Left: no panel to the left, so it goes to the window's left side
+	press(m, "shift+left")
+	r := m.panes.root
+	if !r.side || r.a.tab != moved || m.panes.focus != r.a || m.paneCount() != 2 {
+		t.Fatalf("Shift+Left: side %v, left is the moved one %v", r.side, r.a.tab == moved)
+	}
+	// Shift+Right: the panel to the right is there, so they swap
+	press(m, "shift+right")
+	r = m.panes.root
+	if !r.side || r.b.tab != moved || m.panes.focus != r.b {
+		t.Fatal("Shift+Right should swap it to the right")
+	}
+	press(m, "shift+right")
+	if r.b.tab != moved || !strings.Contains(m.msg, "already") {
+		t.Fatalf("Shift+Right at the right side: %q", m.msg)
+	}
+	// Shift+Up: on top of the other, across the window
+	press(m, "shift+up")
+	r = m.panes.root
+	if r.side || r.a.tab != moved || m.panes.focus != r.a {
+		t.Fatal("Shift+Up should put it on top")
+	}
+	// with three panels, Shift+Down puts it along the bottom
+	press(m, "n")
+	if m.paneCount() != 3 {
+		t.Fatalf("N: %d panels", m.paneCount())
+	}
+	third := m.panes.focus.tab
+	press(m, "shift+down")
+	press(m, "shift+down")
+	r = m.panes.root
+	if r.side || r.b.tab != third || m.panes.focus.tab != third || m.paneCount() != 3 {
+		t.Fatalf("Shift+Down twice: the third panel should be along the bottom (%d panels)", m.paneCount())
+	}
+	// G grab uses the same moves
+	press(m, "g")
+	press(m, "up")
+	press(m, "g")
+	if m.panes.mode != "panel" || m.paneCount() != 3 {
+		t.Fatalf("G, Up, G: mode %q, %d panels", m.panes.mode, m.paneCount())
+	}
+}
