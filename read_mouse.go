@@ -226,11 +226,17 @@ func (m *Model) readWheel(n int) {
 
 // readPanelHere: is screen cell x, y on the reader panel beside the code?
 func (m *Model) readPanelHere(x, y int) bool {
+	if m.readBig() != "" {
+		return true // the page is big: clicks go to the reader
+	}
 	pw := m.readPanelW()
 	return pw > 0 && x >= m.width-pw && y >= textTop && y < textTop+m.textHeight()
 }
 
 // readHere: does a click at y go to Read mode's own screen?
 func (m *Model) readHere(y int) bool {
+	if m.inRead() && m.readBig() == "full" {
+		return true
+	}
 	return m.inRead() && y >= textTop && y < textTop+m.textHeight()
 }

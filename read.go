@@ -24,6 +24,7 @@ import (
 //	Reader    PgDn / → next page · PgUp / ← back · Space read on · ↑↓ scroll
 //	          Tab Picture / Colour / Words · Z whole page or full width
 //	          digits + Enter go to a page · Home / End first / last page
+//	          C centred in the middle of sy · F the whole sy window · I go to a page
 //	          Esc or Backspace back to the shelves
 
 const readMode = 9 // its place in modes
@@ -35,6 +36,7 @@ type readDoc struct {
 	fitPage bool
 	scroll  int
 	jump    string // digits typed: the page to go to
+	asking  bool   // I was pressed: digits and Enter go to a page
 
 	want   string  // the drawing asked for (its key)
 	out    readOut // the last drawing that came
@@ -50,7 +52,8 @@ type readState struct {
 	query    string
 	doc      *readDoc
 
-	panel, focus bool // Text mode: the reader panel is open / has the keys (read_panel.go)
+	panel, focus bool   // Text mode: the reader panel is open / has the keys (read_panel.go)
+	big          string // "" · "centre" (C: in the middle of sy) · "full" (F: the whole sy window)
 
 	ox, oy    int        // where the reader was drawn last, on the screen
 	body      readBodyAt // where its page was drawn, for a click on a contents line (read_index.go)
@@ -274,6 +277,49 @@ func (m *Model) readDocKey(name, text string) tea.Cmd {
 			readPagesSave(d)
 		}
 	}
+	if d.asking || d.jump != "" {
+		switch {
+		case name == "enter":
+			if n, err := strconv.Atoi(d.jump); err == nil {
+				turn(n - d.page)
+			}
+			d.jump, d.asking = "", false
+		case name == "esc":
+			d.jump, d.asking = "", false
+		case name == "backspace":
+			if d.jump != "" {
+				d.jump = d.jump[:len(d.jump)-1]
+			} else {
+				d.asking = false
+			}
+		case len(text) == 1 && text[0] >= '0' && text[0] <= '9':
+			if len(d.jump) < 6 {
+				d.jump += text
+			}
+		case d.asking:
+			// typing a page number: other keys wait
+		default:
+			d.jump = ""
+			return m.readDocKey(name, text)
+		}
+		return nil
+	}
+	switch name {
+	case "c", "C", "shift+c":
+		r.big = map[bool]string{true: "", false: "centre"}[r.big == "centre"]
+		d.scroll = 0
+		m.say(map[bool]string{true: "The page is in the middle of sy. C again or Esc: back.", false: "The page is back in its place."}[r.big == "centre"])
+		return nil
+	case "f", "F", "shift+f":
+		r.big = map[bool]string{true: "", false: "full"}[r.big == "full"]
+		d.scroll = 0
+		m.say(map[bool]string{true: "The page fills sy. F again or Esc: back.", false: "The page is back in its place."}[r.big == "full"])
+		return nil
+	case "i", "I", "shift+i":
+		d.asking, d.jump = true, ""
+		m.say("Go to page: type its number, then Enter. Esc: never mind.")
+		return nil
+	}
 	switch name {
 	case "pgdown", "right", "n":
 		turn(1)
@@ -327,10 +373,11 @@ func (m *Model) readDocKey(name, text string) tea.Cmd {
 		}
 		d.jump = ""
 	case "esc", "backspace":
-		if d.jump != "" {
-			d.jump = ""
+		if r.big != "" && name == "esc" {
+			r.big = "" // out of the middle or the whole window first
 			return nil
 		}
+		r.big = ""
 		r.doc = nil
 	default:
 		if len(text) == 1 && text[0] >= '0' && text[0] <= '9' && len(d.jump) < 6 {
@@ -349,7 +396,72 @@ var readViewWhat = []string{
 // ---- the reader, drawn ----------------------------------------------------------------------------
 
 // readBodyH is how many rows the page has in the reader on screen now.
-func (m *Model) readBodyH() int { return max(1, m.textHeight()-2) }
+func (m *Model) readBodyH() int {
+	if m.readBig() == "full" {
+		return max(1, m.height-2)
+	}
+	return max(1, m.textHeight()-2)
+}
+
+// readBig is how the open page is shown big now: "centre", "full" or "".
+// Only while it has the keys: in Read mode, or the reader beside the code.
+func (m *Model) readBig() string {
+	r := m.read
+	if r == nil || r.doc == nil || r.big == "" || m.help || m.picker != nil {
+		return ""
+	}
+	if m.inRead() || m.mode == 0 && r.panel && r.focus {
+		return r.big
+	}
+	return ""
+}
+
+// readCentreW is the width of the page's column in the middle of sy (C).
+func (m *Model) readCentreW() int {
+	return max(min(m.width, 40), min(m.width-4, max(70, m.width*3/5)))
+}
+
+// readBigView draws the page big: in a column in the middle of sy, between
+// its bars (C), or over the whole sy window (F).
+func (m *Model) readBigView(sb *strings.Builder) {
+	r := m.read
+	blank := func(w int) string { return sgr(cText, cBG, false, false, false) + strings.Repeat(" ", w) + ansiReset }
+	if r.big == "full" {
+		r.ox, r.oy = 0, 0
+		lines := m.readViewer(r.doc, m.width, m.height, true)
+		for len(lines) < m.height {
+			lines = append(lines, blank(m.width))
+		}
+		sb.WriteString(strings.Join(lines[:m.height], "\n"))
+		return
+	}
+	sb.WriteString(paintRow(m.topPanel(), 0, m.width))
+	sb.WriteByte('\n')
+	sb.WriteString(paintRow(m.tabBar(), 1, m.width))
+	sb.WriteByte('\n')
+	h := m.textHeight()
+	cw := m.readCentreW()
+	left := (m.width - cw) / 2
+	r.ox, r.oy = left, textTop
+	lines := m.readViewer(r.doc, cw, h, true)
+	for i := 0; i < h; i++ {
+		l := blank(cw)
+		if i < len(lines) {
+			l = lines[i]
+		}
+		sb.WriteString(blank(left) + l + blank(m.width-left-cw))
+		sb.WriteByte('\n')
+	}
+	sb.WriteString(paintRow(m.infoLine(), m.height-3, m.width))
+	sb.WriteByte('\n')
+	status := m.statusBar()
+	if m.inRead() {
+		status = m.readStatus()
+	}
+	sb.WriteString(paintRow(status, m.height-2, m.width))
+	sb.WriteByte('\n')
+	sb.WriteString(m.bottomLine())
+}
 
 // readMaxScroll is how far the page shown can scroll.
 func (m *Model) readMaxScroll(d *readDoc) int {
@@ -378,7 +490,7 @@ func (m *Model) readViewer(d *readDoc, w, h int, focus bool) []string {
 		of = " of " + strconv.Itoa(d.pdf.Pages)
 	}
 	pageText := "page " + strconv.Itoa(d.page) + of
-	if d.jump != "" {
+	if d.jump != "" || d.asking {
 		pageText = "go to page " + d.jump + "▏ (Enter)"
 	}
 	fit := "full width"

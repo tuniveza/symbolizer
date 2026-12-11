@@ -17,6 +17,7 @@ import (
 //	               open, keys in the panel: close it
 //	Esc            the keys go back to the code (the panel stays)
 //	Alt+PgDn/PgUp  turn its pages while typing
+//	C · F · I      the page in the middle of sy · over all of sy · go to a page
 //
 // It shows the same PDF as Read mode, on the same page.
 
@@ -77,16 +78,12 @@ func (m *Model) readPanelClose() {
 func (m *Model) readPanelFocusKey(k tea.Key) tea.Cmd {
 	r := m.read
 	name := keyName(k)
-	if name == "esc" && (r.doc == nil && r.query == "" || r.doc != nil && r.doc.jump == "") {
+	if name == "esc" && (r.doc == nil && r.query == "" || r.doc != nil && r.doc.jump == "" && !r.doc.asking && r.big == "") {
 		r.focus = false
 		m.say("The keys are back in the code. AltGr+R gives them to the reader again.")
 		return nil
 	}
 	if r.doc != nil {
-		if name == "esc" {
-			r.doc.jump = ""
-			return nil
-		}
 		return m.readDocKey(name, k.Text)
 	}
 	return m.readLibKey(name, k)

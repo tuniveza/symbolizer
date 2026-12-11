@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/charmbracelet/x/ansi"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,7 +69,7 @@ func readTestHome(t *testing.T) string {
 	root := t.TempDir()
 	t.Setenv("SY_READ_ROOT", root)
 	t.Setenv("PATH", "/usr/bin:/bin") // poppler's pdfinfo, pdftoppm, pdftotext
-	saveSetting("read-view", "1") // Colour: views chosen in other tests are remembered
+	saveSetting("read-view", "1")     // Colour: views chosen in other tests are remembered
 	saveSetting("read-fit", "width")
 	readTestPDF(t, filepath.Join(root, "books", "opengl-guide.pdf"), "OpenGL", 3)
 	readTestPDF(t, filepath.Join(root, "an", "co", "c", "notes.pdf"), "C notes", 1)
@@ -208,5 +209,65 @@ func TestReadPanel(t *testing.T) {
 	}
 	if _, after, _ := m.zone(); after != before {
 		t.Fatalf("zone after closing %d, before %d", after, before)
+	}
+}
+
+// Reading: C puts the page in the middle of sy, F over all of it, I asks
+// for a page to go to. Beside the code too (AltGr+R).
+func TestReadCentreFullGoTo(t *testing.T) {
+	root := readTestHome(t)
+	readSave(readScan(root, nil))
+	m := newTest(t, "int main() { return 0; }\n")
+	m.width, m.height = 140, 40
+	m.altGr.down = true
+	press(m, "r")
+	m.altGr.down = false
+	typeStr(m, "opengl")
+	press(m, "enter")
+	r := m.read
+	if r.doc == nil {
+		t.Fatal("no PDF open in the panel")
+	}
+	rows := func() []string { return strings.Split(ansi.Strip(m.View().Content), "\n") }
+	press(m, "c")
+	v := rows()
+	if r.big != "centre" || len(v) != 40 || strings.Contains(strings.Join(v, "\n"), "int main()") {
+		t.Fatalf("C: big %q, %d rows, code still showing %v", r.big, len(v), strings.Contains(strings.Join(v, "\n"), "int main()"))
+	}
+	if !strings.Contains(v[textTop], "page 1 of 3") || !strings.HasPrefix(v[textTop], strings.Repeat(" ", (140-m.readCentreW())/2)) {
+		t.Fatalf("C: the reader should sit in the middle:\n%q", v[textTop])
+	}
+	press(m, "f")
+	v = rows()
+	if r.big != "full" || len(v) != 40 || !strings.Contains(v[0], "page 1 of 3") || strings.Contains(v[0], "S Y M B O L I Z E R") {
+		t.Fatalf("F: big %q, top row %q", r.big, v[0])
+	}
+	press(m, "i")
+	typeStr(m, "3")
+	if !strings.Contains(rows()[0], "go to page 3") {
+		t.Fatalf("I, 3: top row %q", rows()[0])
+	}
+	press(m, "enter")
+	if r.doc.page != 3 || r.doc.asking || r.big != "full" {
+		t.Fatalf("I, 3, Enter: page %d, asking %v, big %q", r.doc.page, r.doc.asking, r.big)
+	}
+	press(m, "i")
+	press(m, "n") // waits for a number: not the next page
+	press(m, "esc")
+	if r.doc.page != 3 || r.doc.asking || r.big != "full" {
+		t.Fatalf("I, n, Esc: page %d, asking %v, big %q", r.doc.page, r.doc.asking, r.big)
+	}
+	press(m, "esc") // out of the whole window
+	if r.big != "" || !r.focus || r.doc == nil {
+		t.Fatalf("Esc: big %q, focus %v", r.big, r.focus)
+	}
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "int main()") {
+		t.Fatal("after Esc the code should show beside the reader again")
+	}
+	// Read mode too
+	m.setMode(readMode)
+	press(m, "f")
+	if m.readBig() != "full" || !strings.Contains(rows()[0], "page 3 of 3") {
+		t.Fatalf("F in Read mode: %q", rows()[0])
 	}
 }

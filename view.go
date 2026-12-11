@@ -32,6 +32,8 @@ func (m *Model) View() tea.View {
 		m.drawHelp(&sb)
 	case m.picker != nil:
 		m.drawPicker(&sb)
+	case m.readBig() != "":
+		m.readBigView(&sb) // the page in the middle of sy (C) or over all of it (F) (read.go)
 	case m.diaryViewer():
 		sb.WriteString(paintRow(m.topPanel(), 0, m.width))
 		sb.WriteByte('\n')
