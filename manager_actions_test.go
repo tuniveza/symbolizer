@@ -84,8 +84,11 @@ func TestManagerMenuOpensAndCloses(t *testing.T) {
 		t.Fatal("Alt+A did not open the actions")
 	}
 	labels := mgLabels(mn)
+	if slices.Contains(labels, "New project…") {
+		t.Error("sy has no projects now: no New project in the list")
+	}
 	for _, l := range []string{"Run", "Build", "Clean (remove what the build made)", "Watch (build and run on every save)", "Open in its editor",
-		"New project…", "Find folders without make.sh", "Adopt them all (give each a make.sh)", "Check all builds",
+		"Find folders without make.sh", "Adopt them all (give each a make.sh)", "Check all builds",
 		"Tidy (shows the list first)", "Find duplicates (only lists them)", "Set up / repair tools", "Status", "Libraries", "Refresh pictures", "Card window"} {
 		if !slices.Contains(labels, l) {
 			t.Errorf("no %q in %q", l, labels)
@@ -185,80 +188,6 @@ func TestManagerMenuRunsAction(t *testing.T) {
 	}
 }
 
-func TestManagerMenuNewProject(t *testing.T) {
-	m, root, ran := mgActionsTest(t)
-	old := mgLangs
-	mgLangs = func() []string { return []string{"c", "py", "godot"} }
-	t.Cleanup(func() { mgLangs = old })
-	press(m, "alt+a")
-	typeStr(m, "n")
-	press(m, "enter")
-	// first: which category, on the chosen one (Code)
-	mn := m.mgr.menu
-	if mn == nil || mn.step != mgStepWhere || mn.items[mn.sel].dir != filepath.Join(root, "co") {
-		t.Fatalf("where = %+v", mn)
-	}
-	press(m, "esc") // back to the actions list
-	if m.mgr.menu == nil || m.mgr.menu.step != mgStepList {
-		t.Fatal("Esc from where did not go back to the list")
-	}
-	typeStr(m, "n")
-	press(m, "enter")
-	press(m, "enter")
-	mn = m.mgr.menu
-	if mn == nil || mn.step != mgStepLang || !slices.Equal(mgLabels(mn), []string{"c", "py", "godot"}) {
-		t.Fatalf("languages = %+v", mn)
-	}
-	press(m, "down")
-	press(m, "enter")
-	if mn.step != mgStepName || mn.lang != "py" {
-		t.Fatalf("after the language: step %d lang %q", mn.step, mn.lang)
-	}
-	press(m, "enter") // no name yet: nothing runs
-	if len(*ran) != 0 || m.mgr.menu == nil {
-		t.Fatal("ran with no name")
-	}
-	typeStr(m, "my/ game")
-	press(m, "backspace")
-	typeStr(m, "e")
-	if mn.name != "my game" {
-		t.Fatalf("name = %q", mn.name)
-	}
-	_ = m.View()
-	press(m, "esc") // back to the languages, and on again
-	if mn.step != mgStepLang {
-		t.Fatalf("Esc from the name: step %d", mn.step)
-	}
-	press(m, "esc") // and back to where, still on Code
-	if w := m.mgr.menu; w.step != mgStepWhere || w.items[w.sel].dir != filepath.Join(root, "co") {
-		t.Fatalf("Esc from the languages: %+v", w)
-	}
-	press(m, "enter")
-	mn = m.mgr.menu
-	press(m, "down")
-	press(m, "enter")
-	typeStr(m, "my game")
-	press(m, "enter")
-	co := filepath.Join(root, "co")
-	if len(*ran) != 1 {
-		t.Fatalf("ran %d", len(*ran))
-	}
-	if a := (*ran)[0]; !slices.Equal(a.args, []string{"new", "py", "my-game", co}) || a.dir != co || !a.rescan {
-		t.Fatalf("New = %+v", a)
-	}
-	// a name that is taken is refused
-	press(m, "alt+a")
-	typeStr(m, "n")
-	press(m, "enter")
-	press(m, "enter")
-	press(m, "enter")
-	typeStr(m, "c")
-	press(m, "enter")
-	if len(*ran) != 1 || !m.msgErr || m.mgr.menu == nil {
-		t.Fatalf("taken name: ran %d msg %q", len(*ran), m.msg)
-	}
-}
-
 func TestManagerMenuTidyAsksAfterList(t *testing.T) {
 	m, root, ran := mgActionsTest(t)
 	press(m, "alt+a")
@@ -324,25 +253,6 @@ func TestManagerActionCommand(t *testing.T) {
 	t.Setenv("AN_MANAGER", "/opt/manager")
 	if mgManagerBin() != "/opt/manager/bin/manager" {
 		t.Fatalf("bin = %s", mgManagerBin())
-	}
-}
-
-// With a search on there is no chosen category: New project still asks where.
-func TestManagerMenuNewProjectWhileSearching(t *testing.T) {
-	m, root, _ := mgActionsTest(t)
-	m.mgr.query = "game"
-	m.mgOpenWhere(root)
-	mn := m.mgr.menu
-	if mn == nil || mn.step != mgStepWhere || len(mn.items) == 0 {
-		t.Fatalf("where = %+v", mn)
-	}
-	for _, a := range mn.items {
-		if a.dir == root {
-			t.Fatalf("offers ~/an itself: %+v", mn.items)
-		}
-	}
-	if mn.sel != 0 {
-		t.Fatalf("starts on %d, not the first category", mn.sel)
 	}
 }
 

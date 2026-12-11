@@ -241,7 +241,7 @@ var helpGroups = []helpGroup{
 		{"Enter (in a category)", "open it in Text mode: a folder with the file manager on it (and its README), a file as a tab"},
 		{"Shift + Enter", "open it in the desktop's own app (the file manager, a PDF viewer …)"},
 		{"Alt + C / F5", "copy its path / look at the folders again (it also looks each time the mode opens)"},
-		{"Alt + A", "actions: run, build, clean, watch or open the chosen project; for all of ~/an: new project, tidy, duplicates, set up tools, status …"},
+		{"Alt + A", "actions: run, build, clean, watch or open the chosen project; for all of ~/an: tidy, duplicates, set up tools, status …"},
 		{"  ↑↓ · Enter · Esc", "  choose · do it (it runs in the terminal, then any key comes back) · close"},
 		{"F6 / F7", "run / build the chosen project (its make.sh)"},
 	}},
