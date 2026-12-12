@@ -113,6 +113,12 @@ func paintRowNew(s string, y, width int) string {
 		}
 		barKeys[cBarBG+cStatusBG] = bars
 	}
+	return repaint(s, bars, func(base string, x int) string { return textured(base, x, y, width) })
+}
+
+// repaint gives every cell whose background is one of keys ("48;2;r;g;b" ->
+// colour) the background fill(colour, x) instead; x counts cells from 0.
+func repaint(s string, keys map[string]string, fill func(base string, x int) string) string {
 	var out strings.Builder
 	out.Grow(len(s) * 3)
 	var state byte
@@ -130,7 +136,7 @@ func paintRowNew(s string, y, width int) string {
 			case params == "" || params == "0":
 				current = ""
 			default:
-				for k, c := range bars {
+				for k, c := range keys {
 					if strings.Contains(params, k) {
 						current = c
 						goto found
@@ -143,7 +149,7 @@ func paintRowNew(s string, y, width int) string {
 			}
 			out.WriteString(seq)
 		} else if w > 0 && current != "" {
-			out.WriteString(textured(current, x, y, width))
+			out.WriteString(fill(current, x))
 			out.WriteString(seq)
 		} else {
 			out.WriteString(seq)

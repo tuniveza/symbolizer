@@ -59,8 +59,6 @@ type Model struct {
 	topSub  int // with word wrap: the first of top's rows on screen (wrap.go)
 	left    int // first screen column on screen (for long lines, wrap off)
 
-	buildBar bool // the bottom row is the build name's own bar (build_bar.go); height leaves it out
-
 	wrap      bool // word wrap (wrap.go)
 	wrapCache map[int]wrapEntry
 
@@ -442,16 +440,9 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
-	if mm, ok := msg.(tea.MouseMsg); ok && mm.Mouse().Y >= m.height && m.buildBar {
-		return nil // the build name's bar does nothing when clicked (build_bar.go)
-	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.buildBar = buildBarFits(msg.Height)
 		m.width, m.height = msg.Width, msg.Height
-		if m.buildBar {
-			m.height-- // the bottom row is the build name's bar (build_bar.go)
-		}
 		m.input.SetWidth(m.inputWidth())
 		m.ensureVisible()
 		return m.fontSizeAsk() // the text size may have changed: keep it (fontsize.go)

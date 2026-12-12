@@ -22,7 +22,6 @@ import pyte
 HERE = os.path.dirname(os.path.abspath(__file__))
 SY = os.path.join(os.path.dirname(HERE), "sy")
 ROWS, COLS = 30, 100
-BAR = 1  # the bottom row is the build name's own bar (build_bar.go)
 FAKE_HOME = tempfile.mkdtemp(prefix="sy-e2e-home-")
 
 KEYS = {
@@ -178,7 +177,7 @@ def main():
 
     # ---- screen and colours ----
     t = Term([path])
-    top, status = t.row(0), t.row(ROWS - BAR - 2)
+    top, status = t.row(0), t.row(ROWS - 2)
     check("top panel shows SYMBOLIZER and the mode at both ends",
           "S Y M B O L I Z E R" in top and top.strip().startswith("✎ Text") and top.strip().endswith("Text ✎"), top)
     check("tab row shows the file, without the old title", "demo.py" in t.row(1) and "Symbolizer" not in t.row(1), t.row(1))
@@ -220,7 +219,7 @@ def main():
           (t.row(2), cursor(t)))
     t.key("alt+shift+left")
     check("Alt+Shift+Left moves it back", "def greet(name):" in t.row(2) and cursor(t) == (2, 5), (t.row(2), cursor(t)))
-    check("status bar: Alt + Shift shows movement", "movement" in t.row(ROWS - BAR - 2), t.row(ROWS - BAR - 2))
+    check("status bar: Alt + Shift shows movement", "movement" in t.row(ROWS - 2), t.row(ROWS - 2))
     time.sleep(0.2)
     t.key("alt+shift+down")
     check("Alt+Shift+Down moves the line down", "def greet" in t.row(3) and "return" in t.row(2)
@@ -231,7 +230,7 @@ def main():
           and cursor(t) == (2, 5), (t.row(2), t.row(3), cursor(t)))
     t.key("down")
     check("Down = cursor down a line", cursor(t) == (3, 5), cursor(t))
-    check("status bar: a plain key shows text", "text" in t.row(ROWS - BAR - 2), t.row(ROWS - BAR - 2))
+    check("status bar: a plain key shows text", "text" in t.row(ROWS - 2), t.row(ROWS - 2))
     t.key("up")
     check("Up = cursor up a line", cursor(t) == (2, 5), cursor(t))
     t.key("right", "shift+right")                 # " greet" highlighted
@@ -255,17 +254,17 @@ def main():
     # ---- highlighting ----
     t.key("ctrl+home")
     t.key("shift+right")
-    check("Shift+Right highlights a word", "3 selected" in t.row(ROWS - BAR - 2), t.row(ROWS - BAR - 2))
+    check("Shift+Right highlights a word", "3 selected" in t.row(ROWS - 2), t.row(ROWS - 2))
     t.key("esc", "ctrl+home", "right", "right")
-    check("Right moves one word, highlighting nothing", cursor(t) == (2, 5 + 9) and "selected" not in t.row(ROWS - BAR - 2),
-          (cursor(t), t.row(ROWS - BAR - 2)))
+    check("Right moves one word, highlighting nothing", cursor(t) == (2, 5 + 9) and "selected" not in t.row(ROWS - 2),
+          (cursor(t), t.row(ROWS - 2)))
     t.key("left")
     check("Left moves back one word", cursor(t) == (2, 5 + 4), cursor(t))
     t.key("ctrl+right")
-    check("Ctrl+Right moves one character", cursor(t) == (2, 5 + 5) and "selected" not in t.row(ROWS - BAR - 2),
-          (cursor(t), t.row(ROWS - BAR - 2)))
+    check("Ctrl+Right moves one character", cursor(t) == (2, 5 + 5) and "selected" not in t.row(ROWS - 2),
+          (cursor(t), t.row(ROWS - 2)))
     t.key("ctrl+shift+right", "ctrl+shift+right")
-    check("Ctrl+Shift+Right highlights one character at a time", "2 selected" in t.row(ROWS - BAR - 2), t.row(ROWS - BAR - 2))
+    check("Ctrl+Shift+Right highlights one character at a time", "2 selected" in t.row(ROWS - 2), t.row(ROWS - 2))
     t.key("esc")
     t.key("esc")
 
@@ -280,7 +279,7 @@ def main():
     want = ("def greet(name):\n    return 'hi ' + name  # say hi\n\nprint(greet('ember'))\n"
             "x = 1\nx = 1# pasted\n")
     check("typing + Ctrl+C + Ctrl+P + paste + Ctrl+S saved right", saved == want, repr(saved))
-    check("save message shown", "Saved demo.py" in t.row(ROWS - BAR - 1), t.row(ROWS - BAR - 1))
+    check("save message shown", "Saved demo.py" in t.row(ROWS - 1), t.row(ROWS - 1))
 
     # ---- moving text ----
     t.key("alt+shift+up")
@@ -291,7 +290,7 @@ def main():
     # ---- find ----
     t.key("ctrl+home", "ctrl+f")
     t.type("greet")
-    check("Ctrl+F finds and counts", "Match 1 of 2" in t.row(ROWS - BAR - 1), t.row(ROWS - BAR - 1))
+    check("Ctrl+F finds and counts", "Match 1 of 2" in t.row(ROWS - 1), t.row(ROWS - 1))
     t.key("enter")
     t.key("f3")
     check("F3 goes to the next match", cursor(t)[0] == 5, cursor(t))
@@ -307,7 +306,7 @@ def main():
     time.sleep(0.4)
     check("saves by itself after a change (no Ctrl+S)", open(path).read().endswith("# autosaved\n"),
           repr(open(path).read()[-30:]))
-    check("status bar shows the saving tick (words when there is room)", "✓" in t.row(ROWS - BAR - 2), t.row(ROWS - BAR - 2))
+    check("status bar shows the saving tick (words when there is room)", "✓" in t.row(ROWS - 2), t.row(ROWS - 2))
 
     # ---- load list (Alt+L) after the file changes on disk ----
     with open(path, "a") as f:
@@ -327,17 +326,17 @@ def main():
     t.key("ctrl+q")
     check("Ctrl+Q no longer quits", not t.exited(0.3))
     t.send("\x1bq")
-    check("Alt+Q quits at once", t.exited(), t.row(ROWS - BAR - 1))
+    check("Alt+Q quits at once", t.exited(), t.row(ROWS - 1))
     check("the last letters were saved before quitting", "zz" in open(path).read())
     t.close()
 
     # ---- sessions: sy with no file ----
     s1 = Term(["--new"])
     check("sy --new starts a new session (status bar), with a made-up name on its tab",
-          "new session" in s1.row(ROWS - BAR - 2) and ".txt" in s1.row(1), (s1.row(1), s1.row(ROWS - BAR - 2)))
+          "new session" in s1.row(ROWS - 2) and ".txt" in s1.row(1), (s1.row(1), s1.row(ROWS - 2)))
     s1.type("#include <stdio.h>\nint main(void) {\nprintf(\"hi\");\n}")
     time.sleep(0.4)
-    check("session coloured as C while typing", " C " in s1.row(ROWS - BAR - 2) or "·  C  ·" in s1.row(ROWS - BAR - 2), s1.row(ROWS - BAR - 2))
+    check("session coloured as C while typing", " C " in s1.row(ROWS - 2) or "·  C  ·" in s1.row(ROWS - 2), s1.row(ROWS - 2))
     s1.send("\x1bq")
     check("Alt+Q quits a session at once", s1.exited())
     sessions = os.listdir(os.path.join(FAKE_HOME, "data", "symbolizer", "sessions"))
@@ -346,7 +345,7 @@ def main():
     check("sy again opens today's session again (it was open last)", "printf" in s2.text(), s2.text()[:200])
     # Ctrl+S names it; .c is added because it looks like C
     s2.key("ctrl+s")
-    check("Ctrl+S asks for a name and says .c", "Name it (C, .c is added)" in s2.row(ROWS - BAR - 1), s2.row(ROWS - BAR - 1))
+    check("Ctrl+S asks for a name and says .c", "Name it (C, .c is added)" in s2.row(ROWS - 1), s2.row(ROWS - 1))
     s2.type("hello")
     s2.key("enter", wait=0.4)
     named = os.path.join(FAKE_HOME, "hello.c")
@@ -365,19 +364,19 @@ def main():
     check("sy FOLDER shows the file manager", "src/" in p.text() and "README.md" in p.text(), p.text()[:400])
     p.type("main")
     p.key("enter", wait=0.4)
-    check("type to find + Enter opens the file", "main.go" in p.row(1) and "Go" in p.row(ROWS - BAR - 2), p.row(ROWS - BAR - 2))
+    check("type to find + Enter opens the file", "main.go" in p.row(1) and "Go" in p.row(ROWS - 2), p.row(ROWS - 2))
     p.send("\x1bo", 0.2)                            # Alt+O
     p.type("read")
     p.key("enter", wait=0.4)
     check("second file opens in a second tab", "1 main.go" in p.row(1) and "2 README.md" in p.row(1), p.row(1))
     p.send("\x1b1", 0.3)                            # Alt+1
-    check("Alt+1 goes to the first tab", "Go" in p.row(ROWS - BAR - 2), p.row(ROWS - BAR - 2))
+    check("Alt+1 goes to the first tab", "Go" in p.row(ROWS - 2), p.row(ROWS - 2))
     p.send("\x1b[<0;30;2M\x1b[<0;30;2m", 0.3)       # mouse click on the tab bar
     p.close()                                         # closed without Alt+Q, like closing the window
     r = Term([], cwd=FAKE_HOME)
     check("sy alone opens again what was open last: both files, and the project",
-          "main.go" in r.row(1) and "README.md" in r.row(1) and "Project proj" in r.row(ROWS - BAR - 1),
-          (r.row(1), r.row(ROWS - BAR - 1)))
+          "main.go" in r.row(1) and "README.md" in r.row(1) and "Project proj" in r.row(ROWS - 1),
+          (r.row(1), r.row(ROWS - 1)))
     r.send("\x1bq", 0.3)
     r.close()
     check("tabs and file manager worked on a copy only", open(os.path.join(proj, "README.md")).read() == "# Project\n")
@@ -405,16 +404,16 @@ def main():
     k.send("\x1b[1;5:3A")
     for code, mod, word in ((57441, 2, "highlighter"), (57442, 5, "position"), (57443, 3, "line")):
         k.send(f"\x1b[{code};{mod}u", 0.2)           # Left Shift / Ctrl / Alt pressed on its own
-        check(f"kitty: holding the key shows {word}", word in k.row(ROWS - BAR - 2), k.row(ROWS - BAR - 2))
+        check(f"kitty: holding the key shows {word}", word in k.row(ROWS - 2), k.row(ROWS - 2))
         k.send(f"\x1b[{code};1:3u", 0.2)             # let go
-        check(f"kitty: letting go shows text again", f" {word} " not in k.row(ROWS - BAR - 2).replace(" lines ", " ") and " text " in k.row(ROWS - BAR - 2),
-              k.row(ROWS - BAR - 2))
+        check(f"kitty: letting go shows text again", f" {word} " not in k.row(ROWS - 2).replace(" lines ", " ") and " text " in k.row(ROWS - 2),
+              k.row(ROWS - 2))
     k.send("\x1b[57443;3u", 0.2)                    # Left Alt held
     k.send("\x1b[57441;4u", 0.2)                    # then Left Shift with it
-    check("kitty: holding Alt + Shift shows movement", "movement" in k.row(ROWS - BAR - 2), k.row(ROWS - BAR - 2))
+    check("kitty: holding Alt + Shift shows movement", "movement" in k.row(ROWS - 2), k.row(ROWS - 2))
     k.send("\x1b[57441;3:3u", 0.2)
     k.send("\x1b[57443;1:3u", 0.2)
-    check("kitty: letting go of both shows text again", "text" in k.row(ROWS - BAR - 2), k.row(ROWS - BAR - 2))
+    check("kitty: letting go of both shows text again", "text" in k.row(ROWS - 2), k.row(ROWS - 2))
     k.send("\x1b[99;5u")                            # Ctrl+C (kitty's code) must not quit
     check("Ctrl+C does not close the editor", not k.exited(0.3))
     k.send("\x1b[113;3u")                           # Alt+Q (kitty's code)
@@ -444,7 +443,7 @@ def main():
             k2.send("\x1b[111;3u", 0.2)               # Alt+O
         k2.type(n)
         k2.key("enter", wait=0.3)
-    on = lambda: k2.row(ROWS - BAR - 2)
+    on = lambda: k2.row(ROWS - 2)
     check("three files open in three tabs", "c.txt" in on() and "3 c.txt" in k2.row(1), k2.row(1))
     alt_tab = "\x1b[57443;3u\x1b[9;3u\x1b[57443;1:3u"   # Alt down, Tab, Alt up
     k2.send(alt_tab, 0.5)
@@ -549,13 +548,13 @@ def main():
     b.screen.resize(20, 70)
     os.kill(b.pid, signal.SIGWINCH)
     b.pump(0.5)
-    check("redraws after the window is resized", "Ln 40000" in b.row(18 - BAR), b.row(18 - BAR))
+    check("redraws after the window is resized", "Ln 40000" in b.row(18), b.row(18))
     b.close()
 
     # ---- terminals with fewer colours ----
     for term, colorterm, label in (("xterm-256color", "", "256 colours"), ("linux", "", "16 colours (Linux console)")):
         c = Term([path], env={"TERM": term, "COLORTERM": colorterm})
-        ok = "S Y M B O L I Z E R" in c.row(0) and "def greet" in c.row(2) and "Ln 1, Col 1" in c.row(ROWS - BAR - 2)
+        ok = "S Y M B O L I Z E R" in c.row(0) and "def greet" in c.row(2) and "Ln 1, Col 1" in c.row(ROWS - 2)
         c.send("\x1b[F")                            # End
         ok = ok and cursor(c)[1] > 5
         check(f"works in a {label} terminal", ok, c.row(0))
@@ -579,7 +578,7 @@ def main():
     zt.send(f"\x1b[<0;{handle+1};4M\x1b[<32;{handle+11};4M\x1b[<0;{handle+11};4m", 0.5)
     moved = zt.row(2).index("1 package")
     check("dragging the left handle 10 columns in moves the text 10 columns", moved in (wide_start + 9, wide_start + 10), (wide_start, moved))
-    check("the new width is shown and remembered", "Central zone:" in zt.text() and "Remembered" in zt.text(), zt.row(ROWS - BAR - 1))
+    check("the new width is shown and remembered", "Central zone:" in zt.text() and "Remembered" in zt.text(), zt.row(ROWS - 1))
     zt.close()
 
     # ---- lock-key lamps in the status bar (outside kitty) ----
@@ -587,15 +586,15 @@ def main():
     open(os.path.join(run, "emberline-locks.json"), "w").write('{"caps": false, "num": true, "scroll": false, "fn": true}')
     lp = Term([os.path.join(tmp, "lamps.txt")], env={"XDG_RUNTIME_DIR": run, "KITTY_WINDOW_ID": ""})
     time.sleep(1.2); lp.pump(0.2)
-    row = lp.row(ROWS - BAR - 2)
+    row = lp.row(ROWS - 2)
     check("status bar shows the lock lamps", "A 1 ↕ ƒ" in row, row)
     i = row.index("A 1 ↕ ƒ")
-    colours = [lp.screen.buffer[ROWS - BAR - 2][i + k].fg for k in (0, 2)]
+    colours = [lp.screen.buffer[ROWS - 2][i + k].fg for k in (0, 2)]
     check("Caps off is ash, Num on is gold", colours == ["6a2814", "ff8a1a"], colours)
     open(os.path.join(run, "emberline-locks.json"), "w").write('{"caps": true, "num": true, "scroll": false, "fn": true}')
     time.sleep(1.3); lp.pump(0.2)
-    check("pressing Caps Lock lights its lamp within a second", lp.screen.buffer[ROWS - BAR - 2][i].fg == "ff8a1a",
-          lp.screen.buffer[ROWS - BAR - 2][i].fg)
+    check("pressing Caps Lock lights its lamp within a second", lp.screen.buffer[ROWS - 2][i].fg == "ff8a1a",
+          lp.screen.buffer[ROWS - 2][i].fg)
     lp.close()
 
     # ---- the lock plate, when sy fills the screen ----
@@ -632,7 +631,7 @@ def main():
     check("fullscreen: Caps Lock brings the plate up at once", rows != [] and "CAPS" in pl.row(rows[0]), pl.text())
     if rows:
         y = rows[0]
-        check("it sits at the bottom right, just above the info line", y == ROWS - BAR - 3 - 4 and pl.row(y).rstrip().endswith("│"),
+        check("it sits at the bottom right, just above the info line", y == ROWS - 3 - 4 and pl.row(y).rstrip().endswith("│"),
               (y, pl.row(y)))
         x = pl.row(y).index("CAPS")
         lit, dark = pl.screen.buffer[y][x].fg, pl.screen.buffer[y][pl.row(y).index("SCROLL")].fg
@@ -672,7 +671,7 @@ def main():
     t.key("enter")
     t.type('<img src="Images/Logo.PNG"')
     check("path auto-correct fixes Images/Logo.PNG", '<img src="images/logo.png"' in t.row(7), t.row(7))
-    check("the message says what was fixed", "images/logo.png" in t.row(ROWS - BAR - 1), t.row(ROWS - BAR - 1))
+    check("the message says what was fixed", "images/logo.png" in t.row(ROWS - 1), t.row(ROWS - 1))
     t.close()
 
     open(os.path.join(web, "style.css"), "w").write("a {\n    \n}\n")
@@ -728,7 +727,7 @@ def main():
     t.key("down", "end")
     t.type("font-size: 16")
     check("typing font-size: 16 shows the shadow px → 1rem", "font-size: 16px → 1rem;" in t.text(), t.text())
-    check("the message says why", "1rem" in t.row(ROWS - BAR - 1), t.row(ROWS - BAR - 1))
+    check("the message says why", "1rem" in t.row(ROWS - 1), t.row(ROWS - 1))
     t.key("tab", wait=0.3)
     check("Tab writes 1rem", "font-size: 1rem;" in t.text() and "→" not in t.text(), t.text())
     t.key("end", "enter")
@@ -761,7 +760,7 @@ def main():
     os.utime(watched, (time.time() + 2, time.time() + 2))
     t.pump(1.5)
     check("a file changed by another program reloads by itself", "changed by git" in t.text(), t.text())
-    check("the message says so", "Another program changed" in t.row(ROWS - BAR - 1), t.row(ROWS - BAR - 1))
+    check("the message says so", "Another program changed" in t.row(ROWS - 1), t.row(ROWS - 1))
     t.key("ctrl+z", wait=0.3)
     check("Ctrl+Z takes the outside change back", "changed by git" not in t.text(), t.text())
     t.pump(0.5)
@@ -785,7 +784,7 @@ def main():
     t.key("alt+b")
     check("Alt+B deletes the if block, bracket to bracket", "if x" not in t.text() and "y()" not in t.text()
           and "func f() {" in t.row(4) and "}" in t.row(5), t.text())
-    check("Alt+B says what it deleted", "Deleted the block" in t.row(ROWS - BAR - 1), t.row(ROWS - BAR - 1))
+    check("Alt+B says what it deleted", "Deleted the block" in t.row(ROWS - 1), t.row(ROWS - 1))
     t.key("ctrl+z", wait=0.3)
     check("one Ctrl+Z brings the block back", "if x {" in t.row(5) and "y()" in t.row(6), t.text())
     t.close()
@@ -825,7 +824,7 @@ def main():
     col = cursor(t)[1]
     t.key("down")
     check("word wrap: Down goes into the line's second row", cursor(t) == (5, col), cursor(t))
-    status = t.row(ROWS - BAR - 2)
+    status = t.row(ROWS - 2)
     check("status bar shows the build number", "build " in status, status)
     t.close()
 
@@ -839,15 +838,15 @@ def main():
     t.key("down")                                           # on pics/
     t.key("right", wait=0.4)
     check("Right on a folder opens every file in it as tabs",
-          "Opened 5 files" in t.row(ROWS - BAR - 1) and "photo.png" in t.row(1) and "a.go" in t.row(1),
-          (t.row(1), t.row(ROWS - BAR - 1)))
+          "Opened 5 files" in t.row(ROWS - 1) and "photo.png" in t.row(1) and "a.go" in t.row(1),
+          (t.row(1), t.row(ROWS - 1)))
     t.close()
     t = Term([proj3])
     t.key("down")
     t.send("\x1b[1;2C", 0.4)                                # Shift+Right
     check("Shift+Right opens only text with something in it",
-          "Opened 2 files" in t.row(ROWS - BAR - 1) and "Skipped 3" in t.row(ROWS - BAR - 1) and "photo" not in t.row(1),
-          (t.row(1), t.row(ROWS - BAR - 1)))
+          "Opened 2 files" in t.row(ROWS - 1) and "Skipped 3" in t.row(ROWS - 1) and "photo" not in t.row(1),
+          (t.row(1), t.row(ROWS - 1)))
     t.close()
     check("opening the folder changed no file", open(os.path.join(proj3, "pics", "photo.png"), "rb").read()
           == b"\x89PNG\r\n\x1a\n\x00\x00")
@@ -862,7 +861,7 @@ def main():
     e2e_wide = Term([os.path.join(tmp, "colour.txt")])
     time.sleep(0.5)
     e2e_wide.pump(0.3)
-    info = e2e_wide.row(ROWS - BAR - 3)
+    info = e2e_wide.row(ROWS - 3)
     check("info line: time and date in words (the mode is in the top panel)", "Text mode" not in info and any(
         w in info for w in ("past", "to", "o'clock", "MIDNIGHT", "NOON")), info)
     check("info line: weather from the shared cache", "Light drizzle 12°" in info and "feels 8°" in info, info)

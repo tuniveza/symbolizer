@@ -184,9 +184,6 @@ func (m *Model) View() tea.View {
 		content = m.overlayMicro(content) // micro.go
 	}
 	content = m.overlayPlate(content)
-	if m.buildBar {
-		content = strings.TrimSuffix(content, "\n") + "\n" + m.buildBarRow() // build_bar.go
-	}
 	v := tea.NewView(content)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -289,78 +286,65 @@ func (m *Model) statusBar() string {
 		short = stStatusDim.Render("  ✓")
 	}
 
-	var parts []string
+	var sel string
 	if s, e, ok := b.Selection(); ok {
 		n := len([]rune(b.Get(s, e)))
 		if e.Row > s.Row {
-			parts = append(parts, fmt.Sprintf("%d letters, %d lines selected", n, e.Row-s.Row+1))
+			sel = fmt.Sprintf("%d letters, %d lines selected", n, e.Row-s.Row+1)
 		} else {
-			parts = append(parts, fmt.Sprintf("%d selected", n))
+			sel = fmt.Sprintf("%d selected", n)
 		}
 	}
-	parts = append(parts, m.hl.Name)
-	parts = append(parts, fmt.Sprintf("Ln %d, Col %d", b.Cursor.Row+1, b.Cursor.Col+1))
-	parts = append(parts, fmt.Sprintf("%d lines", len(b.Lines)))
-	// On a narrow window, shorten in this order: the saving words, the build
-	// number (first its time, then all of it), the line count, the language, the key mode word (its mark
-	// stays). The cursor position always stays.
-	full, small := m.keyModeSign(false), m.keyModeSign(true)
-	withBuild, shortBuild := parts, parts
+	pos := fmt.Sprintf("Ln %d, Col %d", b.Cursor.Row+1, b.Cursor.Col+1)
+	lines := fmt.Sprintf("%d lines", len(b.Lines))
+	shortNumber := ""
 	if buildNumber != "" {
-		withBuild = append(parts[:len(parts):len(parts)], buildNumber)
-		// Short: just the commit, without the time it was built.
-		shortBuild = append(parts[:len(parts):len(parts)], strings.Join(strings.Fields(buildNumber)[:2], " "))
+		shortNumber = strings.Join(strings.Fields(buildNumber)[:2], " ") // the commit, without the build's time
 	}
+	full, small := m.keyModeSign(false), m.keyModeSign(true)
+
+	// Four bars on one line (status_bars.go). On a narrow window, shorten in
+	// this order: the saving words, the build number (first its time, then
+	// all of it), the line count, the language, the key mode word (its mark
+	// stays). The cursor position always stays. The build's name comes before
+	// all of those: first the longest layout that still leaves it room.
+	y := m.height - 2
 	tries := []struct {
-		state string
-		sign  string
-		parts []string
+		state, sign  string
+		lang, nlines bool
+		number       string
 	}{
-		{state, full, withBuild}, {short, full, withBuild}, {short, full, shortBuild}, {short, full, parts}, {short, full, parts[:len(parts)-1]},
-		{short, full, parts[len(parts)-2 : len(parts)-1]}, {short, small, parts[len(parts)-2 : len(parts)-1]},
+		{state, full, true, true, buildNumber}, {short, full, true, true, buildNumber}, {short, full, true, true, shortNumber},
+		{short, full, true, true, ""}, {short, full, true, false, ""}, {short, full, false, false, ""}, {short, small, false, false, ""},
 	}
-	// The build's name in the middle comes before the saving words and the
-	// build's time (the owner asked, 12 Dec 2026): first look for the longest
-	// layout that still leaves the name room; only then one without it.
+	name := nameBar(y, time.Now())
 	for _, needName := range []bool{true, false} {
 		for _, t := range tries {
-			l := left + t.state
-			right := t.sign + m.lampSign() + stStatus.Render("  ") + stStatusDim.Render(strings.Join(t.parts, "  ·  ")) + syRight
-			if gap := m.width - lipgloss.Width(l) - lipgloss.Width(right); gap >= 1 {
-				mid, named := centreName(m.width, lipgloss.Width(l), gap)
-				if m.buildBar { // the name has its own bar (build_bar.go)
-					mid, named = stStatus.Render(strings.Repeat(" ", gap)), true
+			file := gradBar(left+t.state+stStatus.Render(" "), barFileStops(), y)
+			mode := t.sign + m.lampSign()
+			if t.lang {
+				words := []string{m.hl.Name}
+				if sel != "" {
+					words = append([]string{sel}, words...)
 				}
-				if named || !needName || buildName == "" {
-					return l + mid + right
-				}
+				mode += stStatusDim.Render(" " + strings.Join(words, "  ·  ") + " ")
+			}
+			placeWords := []string{pos}
+			if t.nlines {
+				placeWords = append(placeWords, lines)
+			}
+			if t.number != "" {
+				placeWords = append(placeWords, t.number) // "build cd07dea+ …" (build.go)
+			}
+			place := stStatusDim.Render(" "+strings.Join(placeWords, "  ·  ")) + syRight
+			line, ok, named := fourBars(m.width, file, name, gradBar(mode, barModeStops(), y), gradBar(place, barPlaceStops(), y))
+			if ok && (named || !needName || name == "") {
+				return line
 			}
 		}
 	}
 	signs := small
 	return fit(left+short, m.width-lipgloss.Width(signs)-lipgloss.Width(syRight), stStatus) + signs + syRight
-}
-
-// centreName fills the gap between the status bar's two sides: the build's
-// name (build.go) in the middle of the whole bar, or, when the sides cover
-// the middle, in the middle of the room between them; with no room, spaces.
-func centreName(width, leftW, gap int) (string, bool) {
-	name := buildName
-	if name != "" {
-		// iconGap (modes.go) keeps each ◈ centred in its own cell, so the
-		// gaps on both sides match: ·◈·Name·◈·
-		name = iconGap + "◈" + iconGap + name + iconGap + "◈" + iconGap
-	}
-	nw := lipgloss.Width(name)
-	at := (width-nw)/2 - leftW // where it starts, counted from the gap's start
-	if at < 2 || at+nw > gap-2 {
-		at = (gap - nw) / 2 // the middle is covered: the middle of the free room
-	}
-	if name == "" || at < 2 || at+nw > gap-2 {
-		return stStatus.Render(strings.Repeat(" ", gap)), false
-	}
-	st := lipgloss.NewStyle().Background(hex(cStatusBG)).Foreground(hex(buildGlowColour(time.Now())))
-	return stStatus.Render(strings.Repeat(" ", at)) + st.Render(name) + stStatus.Render(strings.Repeat(" ", gap-at-nw)), true
 }
 
 // The build name glows softly (the owner asked, 12 Dec 2026): its colour
