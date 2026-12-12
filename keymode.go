@@ -98,7 +98,7 @@ func (m *Model) keyModeSign(short bool) string {
 	default:
 		mark = icon("\U000f03eb", "✎")
 	}
-	text := " " + mark + " " + name + " "
+	text := " " + mark + "  " + name + " " // the icon takes the space after it too (modes.go topPanel)
 	if short {
 		text = " " + mark + " "
 	}

@@ -457,8 +457,11 @@ func (m *Model) topPanel() string {
 	fill := blockFill()
 	modeText := lipgloss.NewStyle().Background(hex(fill)).Foreground(hex(cStatusText))
 	modeIcon := lipgloss.NewStyle().Background(hex(fill)).Foreground(hex(cEmber))
-	left := block(modeIcon.Render(" "+md.LeftIcon()+" ")+modeText.Render(md.name+" "), bg)
-	right := block(modeText.Render(" "+md.name)+modeIcon.Render(" "+md.Icon()+" "), bg)
+	// An icon is drawn two cells wide over the space after it (kitty does
+	// that with Nerd Font icons), so each icon has a space of its own after
+	// it, and the two blocks mirror each other: " ✎  Text " and " Text ✎  ".
+	left := block(modeIcon.Render(" "+md.LeftIcon()+"  ")+modeText.Render(md.name+" "), bg)
+	right := block(modeText.Render(" "+md.name+" ")+modeIcon.Render(md.Icon()+"  "), bg)
 	sp := lipgloss.NewStyle().Background(hex(bg)).Render("   ")
 	title := m.emblem.around(glowText("S Y M B O L I Z E R", bg), sp, bg) // mirrored round the title (emblem.go)
 	if m.width < lipgloss.Width(left)+lipgloss.Width(right)+lipgloss.Width(title)+4 {
