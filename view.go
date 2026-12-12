@@ -329,9 +329,9 @@ func (m *Model) statusBar() string {
 func centreName(width, leftW, gap int) string {
 	name := buildName
 	if name != "" {
-		// ◈ is drawn two cells wide over the space after it, so each has a
-		// space of its own after it: [◈◈] Name [◈◈], the same on both sides.
-		name = "◈  " + name + " ◈ "
+		// iconGap (modes.go) keeps each ◈ centred in its own cell, so the
+		// gaps on both sides match: ·◈·Name·◈·
+		name = iconGap + "◈" + iconGap + name + iconGap + "◈" + iconGap
 	}
 	nw := lipgloss.Width(name)
 	at := (width-nw)/2 - leftW // where it starts, counted from the gap's start

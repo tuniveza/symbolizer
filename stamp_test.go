@@ -255,11 +255,12 @@ func TestStampToCodex(t *testing.T) {
 	}
 }
 
-// The stamps show: a band for each stamp line, the page it starts.
+// The stamps show: a band for each stamp line (its symbol on both sides of
+// its name), the page it starts.
 func TestStampDrawn(t *testing.T) {
 	m, _ := stampTest(t, "◆ title\nThe Sea\n\n▁ footer\n\n◆ title\nTwo\n")
 	s := screenOf(m)
-	if !strings.Contains(s, "◆ title") || !strings.Contains(s, "page 1") || !strings.Contains(s, "page 2") || !strings.Contains(s, "end of page 1") {
+	if !strings.Contains(s, "◆\u00a0title\u00a0◆") || !strings.Contains(s, "page 1") || !strings.Contains(s, "page 2") || !strings.Contains(s, "end of page 1") {
 		t.Fatalf("\n%s", s)
 	}
 }
@@ -269,7 +270,7 @@ func TestStampDrawn(t *testing.T) {
 func TestStampFrames(t *testing.T) {
 	m, _ := stampTest(t, "◆ title\nThe Sea\n\n¶ text\nWaves\n\n╬ table\n| Fish | Count |\n|------|-------|\n| Cod  | 3     |\n\n▁ footer\nthe end\n\n")
 	s := screenOf(m)
-	for _, want := range []string{"╔══ ◆ title ═", "═╗", "║", "╚═", "═╝", "╭── ¶ text ─", "╰─", "╭──────┬───────╮", "│ Fish │ Count │", "╞══════╪═══════╡", "╰──────┴───────╯", "╶┈┈ ▁ footer ┈"} {
+	for _, want := range []string{"╔══ ◆\u00a0title\u00a0◆ ═", "═╗", "║", "╚═", "═╝", "╭── ¶\u00a0text\u00a0¶ ─", "╰─", "╭──────┬───────╮", "│ Fish │ Count │", "╞══════╪═══════╡", "╰──────┴───────╯", "╶┈┈ ▁\u00a0footer\u00a0▁ ┈"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q:\n%s", want, s)
 		}

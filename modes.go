@@ -59,6 +59,12 @@ func icon(nerd, plain string) string {
 
 func (md mode) Icon() string { return icon(md.icon, md.plainIcon) }
 
+// iconGap goes after an icon instead of a space: a no-break space. kitty
+// draws a wide icon over a plain space after it, pushing it off centre, and
+// some icons are wide and some not; over a no-break space it never does, so
+// every icon sits centred in its own cell and both sides of it match.
+const iconGap = "\u00a0"
+
 // LeftIcon is the icon flipped left to right, for the mode block on the left
 // of the top panel, so the two icons face each other across the title. The
 // flipped icons are in the "Symbolizer Mirror" font (tools/mirror_font.py);
@@ -457,11 +463,11 @@ func (m *Model) topPanel() string {
 	fill := blockFill()
 	modeText := lipgloss.NewStyle().Background(hex(fill)).Foreground(hex(cStatusText))
 	modeIcon := lipgloss.NewStyle().Background(hex(fill)).Foreground(hex(cEmber))
-	// An icon is drawn two cells wide over the space after it (kitty does
-	// that with Nerd Font icons), so each icon has a space of its own after
-	// it, and the two blocks mirror each other: " ✎  Text " and " Text ✎  ".
-	left := block(modeIcon.Render(" "+md.LeftIcon()+"  ")+modeText.Render(md.name+" "), bg)
-	right := block(modeText.Render(" "+md.name+" ")+modeIcon.Render(md.Icon()+"  "), bg)
+	// kitty draws a wide icon over the space after it, but not over a
+	// no-break space (iconGap), so each icon keeps to its own cell and the
+	// two blocks mirror each other exactly: " ✎·Text " and " Text·✎· ".
+	left := block(modeIcon.Render(" "+md.LeftIcon()+iconGap)+modeText.Render(md.name+" "), bg)
+	right := block(modeText.Render(" "+md.name+iconGap)+modeIcon.Render(md.Icon()+iconGap), bg)
 	sp := lipgloss.NewStyle().Background(hex(bg)).Render("   ")
 	title := m.emblem.around(glowText("S Y M B O L I Z E R", bg), sp, bg) // mirrored round the title (emblem.go)
 	if m.width < lipgloss.Width(left)+lipgloss.Width(right)+lipgloss.Width(title)+4 {

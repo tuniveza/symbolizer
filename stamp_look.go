@@ -146,7 +146,9 @@ func (m *Model) stampBand(sb *strings.Builder, line []rune, kind, r, tw int) {
 	e := stampEdges[kind]
 	edge := stampEdgeColor(kind)
 	tint := mixHex(cBG, k.color, 0.2)
-	words := " " + strings.TrimSpace(string(line)) + " "
+	// The stamp's symbol on both sides of its name, each in its own cell
+	// (iconGap, modes.go), so the label is the same on both sides: " ◆·title·◆ ".
+	words := " " + strings.Replace(strings.TrimSpace(string(line)), " ", iconGap, 1) + iconGap + k.sym + " "
 	if m.left > 0 {
 		words = ""
 	}
