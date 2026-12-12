@@ -148,7 +148,11 @@ func (m *Model) View() tea.View {
 		if m.inBrick() {
 			m.brickRows(&sb) // brick's panel (brick_mode.go)
 		}
-		sb.WriteString(paintRow(m.infoLine(), m.height-3, m.width))
+		if m.inStamp() {
+			sb.WriteString(paintRow(m.stampBar(), m.height-3, m.width)) // Stamper's keys (stamp_bar.go)
+		} else {
+			sb.WriteString(paintRow(m.infoLine(), m.height-3, m.width))
+		}
 		sb.WriteByte('\n')
 		sb.WriteString(paintRow(m.statusBar(), m.height-2, m.width))
 		sb.WriteByte('\n')

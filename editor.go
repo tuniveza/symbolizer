@@ -348,6 +348,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return m, nil
 	}
 	defer func() {
+		m.stampTwinIn()                    // in Stamper a text file on screen, however it got there, is its .stamped twin (stamp_sync.go)
 		m.soundCmd()                       // the chiptune on the board, when it is on (design_music.go)
 		if c := m.windowsCmd(); c != nil { // the people in the windows walk on (design_town.go)
 			cmd = tea.Batch(cmd, c)

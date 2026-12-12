@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // stampTest is Stamper mode on a .stamped file holding text, with its own
@@ -298,5 +300,24 @@ func TestStampFrames(t *testing.T) {
 		if c == nil || c.X >= len(row) || row[c.X] != at.want {
 			t.Fatalf("line %d: cursor %+v on %q", at.r+1, c, string(row))
 		}
+	}
+}
+
+// Stamper's toolbar shows every Stamper key, and lights the area the cursor is in.
+func TestStampBar(t *testing.T) {
+	m, _ := stampTest(t, "◆ title\nThe Sea\n")
+	m.width = 220
+	bar := ansi.Strip(m.stampBar())
+	for _, want := range []string{"Alt+1", "◆ title", "Alt+2", "¶ text", "Alt+3", "╬ table", "Alt+4", "◇ diagram", "Alt+5", "▁ footer", "Alt+0 unstamp", "Ctrl+T menu", "Alt+Shift+A stamp the rest", "Alt+Shift+C codex"} {
+		if !strings.Contains(bar, want) {
+			t.Fatalf("missing %q in %q", want, bar)
+		}
+	}
+	m.width = 70
+	if bar := ansi.Strip(m.stampBar()); !strings.Contains(bar, "1") || !strings.Contains(bar, "5") || lipgloss.Width(bar) > 70 {
+		t.Fatalf("narrow: %q", bar)
+	}
+	if !strings.Contains(screenOf(m), "Alt+") && !strings.Contains(screenOf(m), "Ctrl+T") {
+		t.Fatal("the toolbar should be on screen in Stamper")
 	}
 }

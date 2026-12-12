@@ -105,3 +105,22 @@ func TestRestamp(t *testing.T) {
 		t.Fatalf("got %s, want %s", got, want)
 	}
 }
+
+// A text file that gets on screen in Stamper some other way (a panel, a
+// click, a session coming back) becomes its twin too, after the next key.
+func TestStampTwinAnyWay(t *testing.T) {
+	m := twinTest(t)
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.txt"), filepath.Join(dir, "b.txt")
+	os.WriteFile(a, []byte("one\n"), 0o644)
+	os.WriteFile(b, []byte("two\n"), 0o644)
+	m.openPath(a)
+	m.openPath(b)
+	m.setMode(stampMode) // b becomes b.stamped
+	m.storeTab()
+	m.showTab(0) // a.txt, not through switchTab
+	m.Update(tea.WindowSizeMsg{Width: 110, Height: 34})
+	if m.buf.Path != filepath.Join(dir, "a.stamped") {
+		t.Fatalf("a.txt on screen in Stamper should become a.stamped, is %s", m.buf.Path)
+	}
+}
