@@ -42,11 +42,28 @@ def main():
     # flipped outlines, drawn before the font is cut down
     flipped = {}
     for cp, name in names.items():
+        # kitty draws a wide icon (wider than its cell) over two cells, from
+        # the left of the first: the flipped one goes against the right of
+        # the two, so the two mode blocks mirror each other exactly. A small
+        # icon is flipped round its own middle and stays in its cell.
         width = src["hmtx"][name][0]
+        g = src["glyf"][name]
+        g.recalcBounds(src["glyf"])
+        across = 2 * width if g.xMax > width else g.xMin + g.xMax
         rec = DecomposingRecordingPen(gs)
         gs[name].draw(rec)
         pen = TTGlyphPen(None)
-        rec.replay(TransformPen(ReverseContourPen(pen), (-1, 0, 0, 1, width, 0)))
+        rec.replay(TransformPen(ReverseContourPen(pen), (-1, 0, 0, 1, across, 0)))
+        if g.xMax > width:
+            # kitty ignores where an icon starts and draws its ink from the left
+            # of the two cells; a speck too small to see at the far left makes
+            # the ink start there, so the flipped icon really sits on the right
+            y = (g.yMin + g.yMax) // 2
+            pen.moveTo((0, y))
+            pen.lineTo((0, y + 1))
+            pen.lineTo((1, y + 1))
+            pen.lineTo((1, y))
+            pen.closePath()
         flipped[name] = pen.glyph()
 
     opts = subset.Options()

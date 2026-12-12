@@ -98,9 +98,9 @@ func (m *Model) keyModeSign(short bool) string {
 	default:
 		mark = icon("\U000f03eb", "✎")
 	}
-	text := " " + mark + iconGap + name + " " // iconGap: the icon keeps to its own cell (modes.go)
+	text := " " + iconCell(mark) + " " + name + " " // iconCell: the icon full size (modes.go)
 	if short {
-		text = " " + mark + iconGap
+		text = " " + iconCell(mark) + " "
 	}
 	if name == "text" {
 		return lipgloss.NewStyle().Background(hex(cStatusBG)).Foreground(hex(cDim)).Render(text)
