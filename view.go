@@ -316,11 +316,19 @@ func (m *Model) statusBar() string {
 		{state, full, withBuild}, {short, full, withBuild}, {short, full, shortBuild}, {short, full, parts}, {short, full, parts[:len(parts)-1]},
 		{short, full, parts[len(parts)-2 : len(parts)-1]}, {short, small, parts[len(parts)-2 : len(parts)-1]},
 	}
-	for _, t := range tries {
-		l := left + t.state
-		right := t.sign + m.lampSign() + stStatus.Render("  ") + stStatusDim.Render(strings.Join(t.parts, "  ·  ")) + syRight
-		if gap := m.width - lipgloss.Width(l) - lipgloss.Width(right); gap >= 1 {
-			return l + centreName(m.width, lipgloss.Width(l), gap) + right
+	// The build's name in the middle comes before the saving words and the
+	// build's time (the owner asked, 12 Dec 2026): first look for the longest
+	// layout that still leaves the name room; only then one without it.
+	for _, needName := range []bool{true, false} {
+		for _, t := range tries {
+			l := left + t.state
+			right := t.sign + m.lampSign() + stStatus.Render("  ") + stStatusDim.Render(strings.Join(t.parts, "  ·  ")) + syRight
+			if gap := m.width - lipgloss.Width(l) - lipgloss.Width(right); gap >= 1 {
+				mid, named := centreName(m.width, lipgloss.Width(l), gap)
+				if named || !needName || buildName == "" {
+					return l + mid + right
+				}
+			}
 		}
 	}
 	signs := small
@@ -330,7 +338,7 @@ func (m *Model) statusBar() string {
 // centreName fills the gap between the status bar's two sides: the build's
 // name (build.go) in the middle of the whole bar, or, when the sides cover
 // the middle, in the middle of the room between them; with no room, spaces.
-func centreName(width, leftW, gap int) string {
+func centreName(width, leftW, gap int) (string, bool) {
 	name := buildName
 	if name != "" {
 		// iconGap (modes.go) keeps each ◈ centred in its own cell, so the
@@ -343,10 +351,10 @@ func centreName(width, leftW, gap int) string {
 		at = (gap - nw) / 2 // the middle is covered: the middle of the free room
 	}
 	if name == "" || at < 2 || at+nw > gap-2 {
-		return stStatus.Render(strings.Repeat(" ", gap))
+		return stStatus.Render(strings.Repeat(" ", gap)), false
 	}
 	st := lipgloss.NewStyle().Background(hex(cStatusBG)).Foreground(hex(buildGlowColour(time.Now())))
-	return stStatus.Render(strings.Repeat(" ", at)) + st.Render(name) + stStatus.Render(strings.Repeat(" ", gap-at-nw))
+	return stStatus.Render(strings.Repeat(" ", at)) + st.Render(name) + stStatus.Render(strings.Repeat(" ", gap-at-nw)), true
 }
 
 // The build name glows softly (the owner asked, 12 Dec 2026): its colour

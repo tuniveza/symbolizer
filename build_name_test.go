@@ -46,6 +46,11 @@ func TestBuildNameCentred(t *testing.T) {
 			t.Fatalf("name over the left side: %q", bar)
 		}
 	}
+	m.width = 160 // crowded, like sy above sy term: the saving words give way to the name
+	bar = ansi.Strip(m.statusBar())
+	if !strings.Contains(bar, "◈\u00a0Amber Fox\u00a0◈") || !strings.Contains(bar, "Ln 1, Col 1") {
+		t.Fatalf("a crowded bar should still show the name and the cursor: %q", bar)
+	}
 	m.width = 40
 	if strings.Contains(ansi.Strip(m.statusBar()), "Amber") {
 		t.Fatal("a narrow bar has no room for the name")
