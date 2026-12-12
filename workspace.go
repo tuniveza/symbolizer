@@ -140,6 +140,12 @@ func releaseSession() {
 // session that has that folder; otherwise the one used last, or the most
 // recent open one no other sy is using. "" means a new one is needed.
 func startSessionDir(folder string) string {
+	if d := os.Getenv("SY_RELOAD_SESSION"); d != "" { // sy started again as a new build: the same session (reload_self.go)
+		os.Unsetenv("SY_RELOAD_SESSION")
+		if sessionIsOpen(d) && !sessionInUse(d) {
+			return d
+		}
+	}
 	open := openSessionDirs()
 	if folder != "" {
 		for _, d := range open {

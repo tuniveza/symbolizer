@@ -45,6 +45,7 @@ const (
 	pCodexAltImage   // Codex mode: the picture it swaps to when activated
 	pNoteSticker     // Text mode: the open note's sticker (notes.go)
 	pPadSticker      // Design mode: a note's sticker, from its open notepad (design_notepad.go)
+	pStampImage      // Stamper mode: a picture for a table's cell (stamp_table.go)
 )
 
 // Model is the whole editor, as Bubble Tea wants it.
@@ -182,6 +183,7 @@ type Model struct {
 	design            *designState         // design mode: the board, its structures, links and pen (design.go)
 	padView           *padViewer           // design mode: the notepad open over the board (design_notepad.go)
 	codex             *codexState          // Codex mode: the library, the open codex (codex.go)
+	stamp             *stampState          // Stamper mode: the stamps, the table editor (stamp.go)
 	draw              *drawState           // Draw mode: the start screen, the drawing or note open (draw.go)
 	house             *houseFile           // design mode: the rooms and floors (design_rooms.go)
 	rooms             map[int]*designState // the rooms been in or made this time, by ID (the one you are in is design)
@@ -289,7 +291,12 @@ func (m *Model) Init() tea.Cmd {
 	if m.inRead() {
 		mgr = tea.Batch(mgr, m.enterRead()) // started as sy read
 	}
-	return tea.Batch(mgr, fontSizeStart(), checkBrickLamp(), m.tellKittyMode(), m.tellKittyDir(), m.hl.Want(m.buf.Version(), m.top, m.textHeight()), nextMinute(), loadWeather(), weatherEvery(), m.startLamps(), watchDisk())
+	if m.inStamp() {
+		m.enterStamp() // started as sy stamper
+	} else if m.mode == 0 && stampedPath(m.buf.Path) {
+		mgr = tea.Batch(mgr, m.stampOpened()) // sy file.stamped
+	}
+	return tea.Batch(mgr, fontSizeStart(), checkBrickLamp(), m.tellKittyMode(), m.tellKittyDir(), m.hl.Want(m.buf.Version(), m.top, m.textHeight()), nextMinute(), loadWeather(), weatherEvery(), m.startLamps(), watchDisk(), buildGlowNext())
 }
 
 func (m *Model) say(s string)    { m.msg, m.msgErr = s, false }
@@ -306,7 +313,7 @@ func (m *Model) baseTextHeight() int { // top panel, tab bar, info line, status 
 	if m.inBrick() {
 		return max(m.height-5-brPanelH, 1)
 	}
-	return max(m.height-5, 1)
+	return max(m.height-5-m.runPanelH(), 1) // F5's build panel (run_box.go)
 }
 
 // textTop is the screen row where the text starts (under the top panel and
@@ -469,8 +476,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case saveTick:
 		return m.startSave()
 	case diskTick:
-		m.checkDisk() // files another program changed (reload.go)
-		return watchDisk()
+		return tea.Batch(m.checkDisk(), watchDisk()) // files another program changed: in, and glowing (reload.go)
+	case glowTickMsg:
+		if m.glowing() {
+			return glowTick() // drawn again, a little fainter
+		}
+		return nil
 	case lampsMsg:
 		return m.gotLamps(string(msg))
 	case plateMsg:
@@ -490,6 +501,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.microTick(msg) // micro.go
 	case minuteTick:
 		return nextMinute() // draw again: the time in words moves on
+	case buildGlowTick:
+		return buildGlowNext() // draw again: the build name glows (view.go)
 	case weatherTick:
 		return tea.Batch(loadWeather(), weatherEvery())
 	case mgScanMsg:
@@ -679,6 +692,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				return cmd
 			}
 		}
+		if m.inStamp() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
+			if cmd, done := m.stampKey(msg.Key()); done {
+				return cmd // stamps, the stamp menu, the table editor (stamp.go)
+			}
+		}
 		if m.inDesign() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
 			return m.designKey(msg.Key())
 		}
@@ -727,8 +745,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return cmd
 	case tea.MouseClickMsg:
 		m.sugg = nil
-		m.altTap = false                                   // Alt held for a click is not Alt tapped
-		m.runCalibrate(msg.Mouse().X, msg.Mouse().Y, true) // its own window: where kitty's grid is (run_hypr.go)
+		m.altTap = false // Alt held for a click is not Alt tapped
 		if m.runMouseHere(msg.Mouse().X, msg.Mouse().Y) && m.prompt == pNone && m.picker == nil {
 			return m.runPress(msg.Mouse()) // the program's window (run_box.go)
 		}
@@ -746,6 +763,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.builderMouseHere(msg.Mouse().Y) {
 			return m.builderPress(msg.Mouse()) // brick's builder (brick_builder_mouse.go)
+		}
+		if m.stampTableHere(msg.Mouse().Y) {
+			return m.stampTablePress(msg.Mouse()) // Stamper's table editor (stamp_table.go)
 		}
 		if m.inCodex() && !m.help && m.prompt == pNone && msg.Mouse().Button == tea.MouseLeft &&
 			msg.Mouse().Y >= m.boardTop() && msg.Mouse().Y < m.boardTop()+m.boardH() {
@@ -767,7 +787,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		return m.mouseClick(msg.Mouse())
 	case tea.MouseMotionMsg:
-		m.runCalibrate(msg.Mouse().X, msg.Mouse().Y, false)
 		if m.runMotion(msg.Mouse()) {
 			return nil // the program's window dragged, or the mouse over the program (run_box.go)
 		}
@@ -838,6 +857,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.builderMouseHere(msg.Mouse().Y) {
 			return m.builderWheel(n < 0, msg.Mouse())
+		}
+		if m.stampTableHere(msg.Mouse().Y) {
+			return m.stampTableWheel(n < 0)
 		}
 		if m.inCodex() {
 			return m.codexWheel(n < 0)
@@ -1982,7 +2004,7 @@ func (m *Model) pasteText(text string) tea.Cmd {
 // ---- scrolling ------------------------------------------------------------------------
 
 func (m *Model) gutterWidth() int {
-	return max(3, len(fmt.Sprint(len(m.buf.Lines)))) + 2
+	return max(3, len(fmt.Sprint(len(m.buf.Lines)))) + 2 + m.stampFrameW() // Stamper: the left of the frames (stamp_look.go)
 }
 
 func (m *Model) textWidth() int { _, text, _ := m.zone(); return text }

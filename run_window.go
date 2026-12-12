@@ -30,13 +30,18 @@ import (
 //	Shift+F5   stop it and close the window
 //	F6         switch: inside sy ⇄ its own window (the program starts again)
 //	Alt+Esc    the keys come back to the code (so does a click outside)
+//	Esc        while the code has the keys: stop the build or the program (its
+//	           window goes, the box stays with what they wrote); Esc again
+//	           closes the box (owner asked, 11 Dec 2026). While the program
+//	           has the keys, Esc is the program's.
 //
 // Inside sy: the program has no window of its own (SDL's offscreen driver and
 // runshim/sy_view.c); its pictures are drawn in a box over the code, and a
 // click in the box gives the program the keys and the mouse (run_view.go).
-// Own window: the program's real window floats over sy where the box is
-// (Hyprland, run_hypr.go). Either way the title bar moves the box, its corner
-// ◢ resizes it, and its buttons run again, switch and close (run_box.go).
+// Own window: the program's real window floats over sy
+// (Hyprland, run_hypr.go): in the middle of the screen, with the keys. Inside
+// sy, the box's title bar moves it, its corner ◢ resizes it, and its buttons
+// run again, switch and stop (run_box.go).
 //
 // A project is the nearest folder above the file with make.sh (built with
 // "./make.sh build", then run with "./make.sh": the setup sy's new projects
@@ -55,12 +60,14 @@ type runWin struct {
 	why       string // a line saying how it ended
 	log       *runLog
 	cmd       *exec.Cmd
+	build     *exec.Cmd // the build, while it runs
 	started   time.Time
 
 	view *runView // inside sy: the pictures (run_view.go)
 	hypr runHypr  // own window: where it is put (run_hypr.go)
 
-	drag           string // "move" or "size", while the mouse holds the title or the corner
+	panelH         int    // the build panel's height, once dragged (0: a third of the text area)
+	drag           string // "move" or "size", while the mouse holds the title or the corner; "panel" while it holds the panel's bar
 	dragDX, dragDY int
 	hits           []readHit // the title bar's buttons, drawn last
 }
@@ -220,6 +227,13 @@ func (m *Model) runKey(k tea.Key) (tea.Cmd, bool) {
 		return m.runSwitch(), true
 	}
 	r := m.run
+	if name == "esc" && r != nil && !(r.focus && r.inside) {
+		if r.state == "running" || r.state == "building" {
+			return m.runEscStop(), true
+		}
+		m.runClose() // what the build and the program wrote: the panel goes
+		return nil, true
+	}
 	if r == nil || !r.focus || !r.inside {
 		return nil, false
 	}
@@ -230,6 +244,18 @@ func (m *Model) runKey(k tea.Key) (tea.Cmd, bool) {
 	}
 	m.runSendKey(k, true) // run_view.go
 	return nil, true
+}
+
+// runEscStop stops the build or the program (Esc, the ■ and ✕ buttons); the panel stays.
+func (m *Model) runEscStop() tea.Cmd {
+	r := m.run
+	if r == nil || (r.state != "running" && r.state != "building") {
+		return nil
+	}
+	what := map[bool]string{true: "The build of " + r.name, false: r.name}[r.state == "building"]
+	m.runStop()
+	m.say(what + " stopped. Esc again closes the build panel · F5 builds and runs it again.")
+	return nil
 }
 
 func (m *Model) runRelease(k tea.Key) bool {
@@ -246,6 +272,7 @@ func (m *Model) runRelease(k tea.Key) bool {
 func (m *Model) runEnsure() *runWin {
 	if m.run == nil {
 		r := &runWin{inside: loadSettings()["run-inside"] != "no", log: &runLog{}}
+		r.panelH, _ = strconv.Atoi(loadSettings()["run-panel"])
 		r.w = max(40, m.width*45/100)
 		r.h = max(12, m.textHeight()*60/100)
 		if v := strings.Fields(loadSettings()["run-box"]); len(v) == 4 {
@@ -294,9 +321,13 @@ func (m *Model) runStart() tea.Cmd {
 	build.Stdout, build.Stderr = log, log
 	build.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
 	log.say("$ " + strings.Join(build.Args, " ") + "    (in " + shortPath(dir) + ")")
+	if err := build.Start(); err != nil {
+		return func() tea.Msg { return runBuiltMsg{gen: gen, err: err} }
+	}
+	r.build = build // started here, so Esc, Shift+F5 and F5 again can stop it
 	m.say("Building " + name + "…")
 	return func() tea.Msg {
-		err := build.Run()
+		err := build.Wait()
 		return runBuiltMsg{gen: gen, err: err}
 	}
 }
@@ -307,9 +338,10 @@ func (m *Model) runBuilt(msg runBuiltMsg) tea.Cmd {
 	if r == nil || msg.gen != r.gen || r.state != "building" {
 		return nil
 	}
+	r.build = nil
 	if msg.err != nil {
 		r.state, r.why = "failed", "The build failed: "+msg.err.Error()
-		m.sayErr(r.name + " did not build. The box shows why. F5 tries again.")
+		m.sayErr(r.name + " did not build. The build panel shows why. F5 tries again.")
 		return nil
 	}
 	r.bin = runBinary(r.dir, r.name)
@@ -368,7 +400,11 @@ func (m *Model) runLaunch() tea.Cmd {
 	runNow.pid = cmd.Process.Pid
 	runNow.tidy = r.view.tidy
 	runNow.Unlock()
-	m.say(r.name + " is running " + where + ". Click in it to give it the keys · F5 build and run again · F6 switch · Shift+F5 stop.")
+	if r.inside {
+		m.say(r.name + " is running " + where + ". Click in it to give it the keys · F5 build and run again · F6 switch · Shift+F5 stop.")
+	} else {
+		m.say(r.name + " is running in its own window, with the keys. Super + drag moves it, its edge resizes it · a click on sy, then Esc, stops it.")
+	}
 	return tea.Batch(tick, func() tea.Msg {
 		err := cmd.Wait()
 		return runEndedMsg{gen: gen, err: err}
@@ -391,7 +427,7 @@ func (m *Model) runEnded(msg runEndedMsg) tea.Cmd {
 	runNow.pid = 0
 	runNow.Unlock()
 	m.runTidy()
-	m.say(r.why + " F5 builds and runs it again · Shift+F5 closes the window.")
+	m.say(r.why + " F5 builds and runs it again · Esc closes the build panel.")
 	return nil
 }
 
@@ -401,15 +437,17 @@ func (m *Model) runStop() {
 	if r == nil {
 		return
 	}
-	if r.cmd != nil && r.cmd.Process != nil {
-		_ = syscall.Kill(-r.cmd.Process.Pid, syscall.SIGTERM)
-		p := r.cmd.Process
-		go func() { // a program that ignores the polite stop is stopped after a second
-			time.Sleep(time.Second)
-			_ = syscall.Kill(-p.Pid, syscall.SIGKILL)
-		}()
+	for _, c := range []*exec.Cmd{r.cmd, r.build} { // the program, or the build (make and the compilers it started)
+		if c != nil && c.Process != nil {
+			_ = syscall.Kill(-c.Process.Pid, syscall.SIGTERM)
+			p := c.Process
+			go func() { // one that ignores the polite stop is stopped after a second
+				time.Sleep(time.Second)
+				_ = syscall.Kill(-p.Pid, syscall.SIGKILL)
+			}()
+		}
 	}
-	r.cmd, r.focus = nil, false
+	r.cmd, r.build, r.focus = nil, nil, false
 	if r.state == "running" || r.state == "building" {
 		r.state = "ended"
 		r.why = r.name + " was stopped."
@@ -449,7 +487,7 @@ func (m *Model) runClose() {
 	m.runStop()
 	m.runSaveBox()
 	m.run = nil
-	m.say(name + " stopped and its window closed. F5 runs it again.")
+	m.say("The build panel for " + name + " closed. F5 builds and runs it again.")
 }
 
 // runSwitch: inside sy ⇄ its own window (F6). A running program starts again.

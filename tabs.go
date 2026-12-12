@@ -55,7 +55,7 @@ func (m *Model) switchTab(i int) tea.Cmd {
 	m.saveNow()
 	m.storeTab()
 	m.showTab(i)
-	return nil
+	return m.stampTwinIn() // in Stamper, a text file becomes its .stamped twin (stamp_sync.go)
 }
 
 func (m *Model) nextTab(d int) tea.Cmd {

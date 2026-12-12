@@ -1,0 +1,301 @@
+package main
+
+import (
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// stampTest is Stamper mode on a .stamped file holding text, with its own
+// settings and data folders (never the owner's).
+func stampTest(t *testing.T, text string) (*Model, string) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := newTest(t, "")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "book.stamped")
+	os.WriteFile(path, []byte(text), 0o644)
+	m.openPath(path)
+	if !m.inStamp() {
+		t.Fatalf("opening a .stamped file should go to Stamper mode, mode %d", m.mode)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 110, Height: 34})
+	return m, path
+}
+
+func TestStampMarker(t *testing.T) {
+	for in, want := range map[string]int{"◆ title": skTitle, "  ¶ Text ": skText, "╬ table": skTable, "◇ diagram": skDiagram, "▁ footer": skFooter} {
+		if k, ok := stampMarker([]rune(in)); !ok || k != want {
+			t.Errorf("%q: %d %v", in, k, ok)
+		}
+	}
+	for _, in := range []string{"title", "◆ titles", "¶ text and more", ""} {
+		if _, ok := stampMarker([]rune(in)); ok {
+			t.Errorf("%q should not be a stamp", in)
+		}
+	}
+}
+
+// Alt+Shift+A stamps the rest: titles at page starts, text blocks, an empty footer at the end.
+func TestStampRest(t *testing.T) {
+	m, _ := stampTest(t, "The Lighthouse\n\nThe keeper climbed.\nEvery night.\n\nThe sea was loud.\n\n▁ footer\npage one\n\nSecond Page\n\nMore words.")
+	press(m, "alt+shift+a")
+	want := "◆ title\nThe Lighthouse\n\n¶ text\nThe keeper climbed.\nEvery night.\n\n¶ text\nThe sea was loud.\n\n▁ footer\npage one\n\n◆ title\nSecond Page\n\n¶ text\nMore words.\n\n▁ footer\n"
+	if got := m.buf.Text(); got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	press(m, "alt+shift+a")
+	if !strings.Contains(m.msg, "already") {
+		t.Fatalf("again: %q", m.msg)
+	}
+	press(m, "ctrl+z")
+	if strings.Contains(m.buf.Text(), "◆") {
+		t.Fatalf("Ctrl+Z should take it all back in one go:\n%s", m.buf.Text())
+	}
+}
+
+// Alt+1…5 stamp the paragraph the cursor is on; on a stamp they change it; Alt+0 takes it off.
+func TestStampByHand(t *testing.T) {
+	m, _ := stampTest(t, "Hello there\nsecond line\n\nmore")
+	m.buf.Cursor = Pos{1, 3}
+	press(m, "alt+1")
+	if got := m.buf.Text(); got != "◆ title\nHello there\nsecond line\n\nmore" {
+		t.Fatalf("alt+1: %q", got)
+	}
+	press(m, "alt+2") // the cursor is right under the stamp: it changes
+	if got := m.buf.Text(); got != "¶ text\nHello there\nsecond line\n\nmore" {
+		t.Fatalf("alt+2: %q", got)
+	}
+	press(m, "alt+0")
+	if got := m.buf.Text(); got != "Hello there\nsecond line\n\nmore" {
+		t.Fatalf("alt+0: %q", got)
+	}
+	// the menu: Ctrl+T then 5
+	m.buf.Cursor = Pos{2, 0}
+	press(m, "ctrl+t")
+	if !strings.Contains(m.msg, "1 ◆ title") {
+		t.Fatalf("menu: %q", m.msg)
+	}
+	press(m, "5")
+	if got := m.buf.Text(); got != "Hello there\nsecond line\n▁ footer\n\nmore" {
+		t.Fatalf("Ctrl+T, 5 on a blank line: an empty footer: %q", got)
+	}
+}
+
+// Other files are never stamped.
+func TestStampOnlyStamped(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := newTest(t, "")
+	path := filepath.Join(t.TempDir(), "main.go")
+	os.WriteFile(path, []byte("package main\n"), 0o644)
+	m.openPath(path)
+	m.setMode(stampMode)
+	press(m, "alt+1")
+	if m.buf.Text() != "package main" || !m.msgErr {
+		t.Fatalf("a .go file got stamped: %q %q", m.buf.Text(), m.msg)
+	}
+}
+
+func TestStampPagesProblems(t *testing.T) {
+	cases := map[string]string{
+		"just words":                         "Nothing is stamped",
+		"¶ text\nhi\n\n▁ footer\n":           "starts with a text block",
+		"◆ title\nHi\n\n¶ text\nwords\n":     "no footer",
+		"◆ title\nHi\n\nloose\n\n▁ footer\n": "Line 4",
+	}
+	for text, want := range cases {
+		_, problem, _ := stampPages(toLines(text))
+		if !strings.Contains(problem, want) {
+			t.Errorf("%q: %q, want %q", text, problem, want)
+		}
+	}
+	pages, problem, _ := stampPages(toLines("◆ title\nA\n\n▁ footer\n\n◆ title\nB\n▁ footer\n"))
+	if problem != "" || len(pages) != 2 {
+		t.Fatalf("%q %d", problem, len(pages))
+	}
+}
+
+func toLines(s string) [][]rune {
+	var out [][]rune
+	for _, l := range strings.Split(s, "\n") {
+		out = append(out, []rune(l))
+	}
+	return out
+}
+
+func TestStampGrid(t *testing.T) {
+	g := parseStampGrid([]string{"| Name | Age |", "|---|---|", "| Ann | 40 |", "| a\\|b | ★ |"})
+	if !g.head || len(g.cells) != 3 || g.cells[2][0] != "a|b" || g.cells[2][1] != "★" {
+		t.Fatalf("%+v", g)
+	}
+	text := g.text()
+	if text[0] != "| Name | Age |" || text[1] != "|------|-----|" || text[3] != `| a\|b | ★   |` {
+		t.Fatalf("%q", text)
+	}
+	if again := parseStampGrid(text); len(again.cells) != 3 || again.cells[2][0] != "a|b" {
+		t.Fatalf("round trip: %+v", again)
+	}
+	box := g.boxed()
+	if box[0] != "╭──────┬─────╮" || box[2] != "╞══════╪═════╡" || box[5] != "╰──────┴─────╯" || len(box) != 6 {
+		t.Fatalf("%q", box)
+	}
+	if cellShow("see ![cat](pics/cat.png) now") != "see ▨ cat now" {
+		t.Fatal(cellShow("see ![cat](pics/cat.png) now"))
+	}
+}
+
+// The table editor: a new table, writing in cells, rows and columns, symbols, pictures, undo.
+func TestStampTableEditor(t *testing.T) {
+	m, path := stampTest(t, "")
+	press(m, "alt+3")
+	if !m.stampTableOn() {
+		t.Fatal("Alt+3 on a blank line should make a table and open the editor")
+	}
+	typeStr(m, "Name")
+	press(m, "tab")
+	typeStr(m, "Mark")
+	press(m, "down")
+	press(m, "left")
+	typeStr(m, "Ann")
+	press(m, "alt+right") // a new column right of Ann's
+	typeStr(m, "x")
+	press(m, "alt+down") // a new row under
+	press(m, "alt+s")
+	press(m, "enter") // ★, the first symbol
+	press(m, "esc")
+	press(m, "esc") // stop writing
+	g := m.tblGrid()
+	if g.cells[0][0] != "Name" || g.cells[0][2] != "Mark" || g.cells[1][0] != "Ann" || g.cells[1][1] != "x" || g.cells[2][1] != "★" || g.cols() != 4 || len(g.cells) != 4 {
+		t.Fatalf("%q", g.cells)
+	}
+	press(m, "alt+shift+up") // move the ★ row up
+	if g := m.tblGrid(); g.cells[1][1] != "★" || g.cells[2][1] != "x" {
+		t.Fatalf("move row: %q", g.cells)
+	}
+	press(m, "alt+shift+d") // delete the column
+	if g := m.tblGrid(); g.cols() != 3 {
+		t.Fatalf("delete column: %q", g.cells)
+	}
+	press(m, "ctrl+z")
+	if g := m.tblGrid(); g.cols() != 4 {
+		t.Fatalf("undo: %q", g.cells)
+	}
+	// a picture
+	pic := filepath.Join(t.TempDir(), "dot.png")
+	f, _ := os.Create(pic)
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	img.Set(0, 0, color.RGBA{255, 0, 0, 255})
+	png.Encode(f, img)
+	f.Close()
+	press(m, "alt+i")
+	if m.prompt != pStampImage {
+		t.Fatalf("Alt+I: prompt %v", m.prompt)
+	}
+	m.input.SetValue(pic)
+	press(m, "enter")
+	if g := m.tblGrid(); !strings.Contains(g.cells[1][1], "](book.images/dot.png)") {
+		t.Fatalf("picture: %q (%s)", g.cells, m.msg)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "book.images", "dot.png")); err != nil {
+		t.Fatal("the picture should be copied next to the file:", err)
+	}
+	if s := screenOf(m); !strings.Contains(s, "▨ dot") || !strings.Contains(s, "Name") {
+		t.Fatalf("the grid:\n%s", s)
+	}
+	press(m, "esc")
+	if m.stampTableOn() {
+		t.Fatal("Esc should go back to the text")
+	}
+	if !strings.HasPrefix(m.buf.Text(), "╬ table\n| Name ") {
+		t.Fatalf("%q", m.buf.Text())
+	}
+}
+
+// Alt+Shift+C makes the codex, and again updates the same one.
+func TestStampToCodex(t *testing.T) {
+	m, path := stampTest(t, "◆ title\nThe Sea\n\n¶ text\nWaves come\nand go.\n\n╬ table\n| Fish | Count |\n|---|---|\n| Cod | 3 |\n\n▁ footer\nthe end\n\n◆ title\nTwo\n\n▁ footer\n")
+	press(m, "alt+shift+c")
+	id := loadSettings()[stampCodexKey(path)]
+	cf, err := loadCodex(id)
+	if err != nil {
+		t.Fatalf("no codex (%s): %v", m.msg, err)
+	}
+	if cf.Title != "The Sea" || len(cf.Pages) != 2 {
+		t.Fatalf("%q %d", cf.Title, len(cf.Pages))
+	}
+	p := cf.Pages[0]
+	if p.Layout != stampLayout || len(p.Els) != 4 {
+		t.Fatalf("%+v", p.Els)
+	}
+	if p.Els[0].Head != 1 || p.Els[0].Slot != 0 || p.Els[1].Text != "Waves come and go." || p.Els[1].Slot != 1 ||
+		!strings.Contains(p.Els[2].Text, keepSpaces("│ Cod  │ 3     │")) || p.Els[3].Text != "the end" || p.Els[3].Slot != 1 || p.Els[3].VAlign != 2 {
+		for _, e := range p.Els {
+			t.Logf("%+v", *e)
+		}
+		t.Fatal("page one is wrong")
+	}
+	if len(cf.Pages[1].Els) != 1 {
+		t.Fatalf("an empty footer adds nothing: %+v", cf.Pages[1].Els)
+	}
+	m.buf.Cursor = Pos{1, 0}
+	m.buf.Insert("Big ", "")
+	press(m, "alt+shift+c")
+	if id2 := loadSettings()[stampCodexKey(path)]; id2 != id {
+		t.Fatalf("again should update the same codex: %s %s", id, id2)
+	}
+	cf, _ = loadCodex(id)
+	if cf.Title != "Big The Sea" || len(codexList()) != 1 {
+		t.Fatalf("%q %d", cf.Title, len(codexList()))
+	}
+}
+
+// The stamps show: a band for each stamp line, the page it starts.
+func TestStampDrawn(t *testing.T) {
+	m, _ := stampTest(t, "◆ title\nThe Sea\n\n▁ footer\n\n◆ title\nTwo\n")
+	s := screenOf(m)
+	if !strings.Contains(s, "◆ title") || !strings.Contains(s, "page 1") || !strings.Contains(s, "page 2") || !strings.Contains(s, "end of page 1") {
+		t.Fatalf("\n%s", s)
+	}
+}
+
+// Every area has its frame, tables are drawn with table lines, the zone keeps
+// its width, and the cursor still lands on the letter it is at.
+func TestStampFrames(t *testing.T) {
+	m, _ := stampTest(t, "◆ title\nThe Sea\n\n¶ text\nWaves\n\n╬ table\n| Fish | Count |\n|------|-------|\n| Cod  | 3     |\n\n▁ footer\nthe end\n\n")
+	s := screenOf(m)
+	for _, want := range []string{"╔══ ◆ title ═", "═╗", "║", "╚═", "═╝", "╭── ¶ text ─", "╰─", "╭──────┬───────╮", "│ Fish │ Count │", "╞══════╪═══════╡", "╰──────┴───────╯", "╶┈┈ ▁ footer ┈"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("missing %q:\n%s", want, s)
+		}
+	}
+	rows := strings.Split(s, "\n")
+	w := len([]rune(rows[textTop]))
+	for i := textTop; i < textTop+12; i++ {
+		if n := len([]rune(rows[i])); n != w {
+			t.Fatalf("row %d is %d wide, row %d is %d:\n%s", i, n, textTop, w, s)
+		}
+	}
+	m.buf.Cursor = Pos{4, 0}
+	c := m.cursor()
+	row := []rune(rows[textTop+4])
+	if c == nil || c.Y != textTop+4 || c.X >= len(row) || row[c.X] != 'W' {
+		t.Fatalf("cursor %+v on %q", c, string(row))
+	}
+	for _, at := range []struct {
+		r    int
+		want rune
+	}{{0, '◆'}, {3, '¶'}, {6, '╬'}} { // on a stamp's line: on the stamp's symbol
+		m.buf.Cursor = Pos{at.r, 0}
+		c = m.cursor()
+		row = []rune(rows[textTop+at.r])
+		if c == nil || c.X >= len(row) || row[c.X] != at.want {
+			t.Fatalf("line %d: cursor %+v on %q", at.r+1, c, string(row))
+		}
+	}
+}

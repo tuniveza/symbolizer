@@ -50,11 +50,24 @@ const (
 	textLimit  = 64 << 20 // files over 64 MB are not coloured
 )
 
+// glslEndings are shader files, coloured as GLSL (owner asked, 11 Dec 2026:
+// "vs is vertex, fs is fragment, gs is geometry and so on"). Not .cs: that
+// stays C#.
+var glslEndings = map[string]bool{
+	"glsl": true, "vs": true, "fs": true, "gs": true, "tcs": true, "tes": true, // vertex, fragment, geometry, tessellation control and evaluation
+	"vsh": true, "fsh": true, "gsh": true,
+	"vert": true, "frag": true, "geom": true, "geo": true, "tesc": true, "tese": true, "comp": true,
+	"mesh": true, "task": true, "rgen": true, "rchit": true, "rahit": true, "rmiss": true, "rint": true, "rcall": true, // mesh and ray-tracing shaders
+}
+
 func NewHighlighter(path, text string) *Highlighter {
 	h := &Highlighter{done: -1}
 	var lx chroma.Lexer
 	if path != "" {
 		lx = lexers.Match(filepath.Base(path))
+		if glslEndings[strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))] {
+			lx = lexers.Get("GLSL") // shaders: .fs is a fragment shader here, not F# or Forth
+		}
 		if lx == nil {
 			// kitty.conf.bak-20261017 and the like: try without the backup part.
 			base := filepath.Base(path)

@@ -1,9 +1,11 @@
 package main
 
 // Files reload by themselves: when another program (git, a formatter, another
-// editor) changes an open file, the new text comes in within a second. Only
-// the lines that changed are replaced, so the cursor and the view stay put,
-// and Ctrl+Z takes the outside change back.
+// editor, Claude) changes an open file, the new text comes in within a second.
+// Only the lines that changed are replaced, and Ctrl+Z takes the outside
+// change back. The cursor jumps to the change and the changed lines glow for
+// a few seconds, fading out (owner asked, 11 Dec 2026: "each change updated
+// in real time in sy when Claude is interacting with my code").
 //
 // If the text in Symbolizer has changes not yet saved, the file is not
 // reloaded: saving pauses and asks instead (autosave.go), so nothing is lost.
@@ -25,8 +27,9 @@ func watchDisk() tea.Cmd {
 }
 
 // checkDisk reloads every open file another program changed.
-func (m *Model) checkDisk() {
+func (m *Model) checkDisk() tea.Cmd {
 	m.storeTab()
+	glow := false
 	for i, t := range m.tabs {
 		if i == m.cur && (m.saving || m.saveWaiting) {
 			continue // our own save is on its way: its time is not known yet
@@ -34,13 +37,62 @@ func (m *Model) checkDisk() {
 		if !m.reloadBuffer(t.buf) {
 			continue
 		}
+		glow = true
+		b := t.buf
+		ind := 0
+		for ind < len(b.Lines[b.glowFrom]) && (b.Lines[b.glowFrom][ind] == ' ' || b.Lines[b.glowFrom][ind] == '\t') {
+			ind++
+		}
+		b.Cursor, b.Anchor, b.WantCol = b.Clamp(Pos{b.glowFrom, ind}), nil, -1 // to the change
+		where := "line " + itoa(b.glowFrom+1)
+		if b.glowTo > b.glowFrom {
+			where = "lines " + itoa(b.glowFrom+1) + "–" + itoa(b.glowTo+1)
+		}
 		if i == m.cur {
+			if !m.wrap {
+				m.top = max(0, b.glowFrom-m.textHeight()/3) // the change a third of the way down
+			}
 			m.ensureVisible()
-			m.say("Another program changed this file. The new text is in. Ctrl+Z takes it back.")
+			m.say("Another program changed this file (" + where + ", glowing). Ctrl+Z takes it back.")
 		} else {
-			m.say("Another program changed " + m.tabName(i) + ". The new text is in.")
+			m.say("Another program changed " + m.tabName(i) + " (" + where + "). The new text is in.")
 		}
 	}
+	if glow {
+		return glowTick()
+	}
+	return nil
+}
+
+// how long changed lines glow, and how strongly at first
+const (
+	glowFor    = 3 * time.Second
+	glowStrong = 0.32
+)
+
+type glowTickMsg struct{}
+
+func glowTick() tea.Cmd {
+	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg { return glowTickMsg{} })
+}
+
+// glowing: is anything still fading? (another tick, to draw it fading)
+func (m *Model) glowing() bool {
+	return m.buf != nil && !m.buf.glowAt.IsZero() && time.Since(m.buf.glowAt) < glowFor
+}
+
+// glowBG is row r's background while it glows after an outside change, else bg.
+func (m *Model) glowBG(r int, bg string) string {
+	b := m.buf
+	if b.glowAt.IsZero() || r < b.glowFrom || r > b.glowTo {
+		return bg
+	}
+	left := 1 - float64(time.Since(b.glowAt))/float64(glowFor)
+	if left <= 0 {
+		return bg
+	}
+	t := float64(int(glowStrong*left*50)) / 50 // in steps, so the colour cache stays small
+	return mixHex(bg, cEmber, t)
 }
 
 // reloadBuffer puts the file's new text into b if it changed on disk and b
@@ -100,6 +152,9 @@ func (b *Buffer) replaceLines(lines [][]rune) bool {
 	default:
 		end = Pos{len(old) - 1, len(old[len(old)-1])}
 	}
+	b.glowFrom = min(p, max(len(lines)-1, 0))
+	b.glowTo = max(b.glowFrom, len(lines)-s-1) // only lines taken out: the line where they were
+	b.glowAt = time.Now()
 	cur := b.Cursor
 	delta := len(lines) - len(old)
 	b.BreakUndo()

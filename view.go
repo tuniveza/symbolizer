@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -125,6 +127,8 @@ func (m *Model) View() tea.View {
 		var rows []string
 		if m.inBrick() && m.brick != nil && m.brick.bd.on {
 			rows = m.builderRows(m.textHeight()) // the program as blocks (brick_builder.go)
+		} else if m.stampTableOn() {
+			rows = m.stampTableRows(m.textHeight()) // Stamper's table editor (stamp_table.go)
 		} else if m.panesOn() {
 			rows = m.withReadPanel(m.paneRows()) // the panels (panes.go)
 		} else {
@@ -134,7 +138,8 @@ func (m *Model) View() tea.View {
 			rows = m.withReadPanel(rows) // the reader beside the code (read_panel.go)
 		}
 		if m.mode == 0 {
-			rows = m.withRunBox(rows) // a program's window over the code (run_box.go)
+			rows = m.withRunBox(rows)                // a program's window over the code (run_box.go)
+			rows = append(rows, m.runPanelRows()...) // F5's build panel, under the code
 		}
 		for _, r := range rows {
 			sb.WriteString(r)
@@ -202,6 +207,9 @@ func (m *Model) cursor() *tea.Cursor {
 	}
 	if m.prompt == pNone && m.inBrick() && m.brick != nil && m.brick.bd.on {
 		return nil // the builder marks its chosen block itself (brick_builder.go)
+	}
+	if m.prompt == pNone && m.stampTableOn() {
+		return nil // the table editor marks its chosen cell itself (stamp_table.go)
 	}
 	if m.prompt != pNone {
 		c := m.input.Cursor()
@@ -308,11 +316,57 @@ func (m *Model) statusBar() string {
 		l := left + t.state
 		right := t.sign + m.lampSign() + stStatus.Render("  ") + stStatusDim.Render(strings.Join(t.parts, "  ·  ")) + syRight
 		if gap := m.width - lipgloss.Width(l) - lipgloss.Width(right); gap >= 1 {
-			return l + stStatus.Render(strings.Repeat(" ", gap)) + right
+			return l + centreName(m.width, lipgloss.Width(l), gap) + right
 		}
 	}
 	signs := small
 	return fit(left+short, m.width-lipgloss.Width(signs)-lipgloss.Width(syRight), stStatus) + signs + syRight
+}
+
+// centreName fills the gap between the status bar's two sides: the build's
+// name (build.go) in the middle of the whole bar, or, when the sides cover
+// the middle, in the middle of the room between them; with no room, spaces.
+func centreName(width, leftW, gap int) string {
+	name := buildName
+	if name != "" {
+		name = "◈ " + name
+	}
+	nw := lipgloss.Width(name)
+	at := (width-nw)/2 - leftW // where it starts, counted from the gap's start
+	if at < 2 || at+nw > gap-2 {
+		at = (gap - nw) / 2 // the middle is covered: the middle of the free room
+	}
+	if name == "" || at < 2 || at+nw > gap-2 {
+		return stStatus.Render(strings.Repeat(" ", gap))
+	}
+	st := lipgloss.NewStyle().Background(hex(cStatusBG)).Foreground(hex(buildGlowColour(time.Now())))
+	return stStatus.Render(strings.Repeat(" ", at)) + st.Render(name) + stStatus.Render(strings.Repeat(" ", gap-at-nw))
+}
+
+// The build name glows softly (the owner asked, 12 Dec 2026): its colour
+// rises from a dim accent to a slightly bright one and back, once every
+// buildGlowPeriod, redrawn every buildGlowEvery.
+const (
+	buildGlowPeriod = 4 * time.Second
+	buildGlowEvery  = 150 * time.Millisecond
+	buildGlowSteps  = 16 // colours along the way (few, so they are made once)
+)
+
+type buildGlowTick struct{}
+
+func buildGlowNext() tea.Cmd {
+	if buildName == "" {
+		return nil
+	}
+	return tea.Tick(buildGlowEvery, func(time.Time) tea.Msg { return buildGlowTick{} })
+}
+
+func buildGlowColour(now time.Time) string {
+	phase := float64(now.UnixMilli()%buildGlowPeriod.Milliseconds()) / float64(buildGlowPeriod.Milliseconds())
+	t := math.Round((1-math.Cos(2*math.Pi*phase))/2*buildGlowSteps) / buildGlowSteps
+	lo := mixHex(cStatusBG, cAccent, 0.6)
+	hi := mixHex(cAccent, "#ffffff", 0.2)
+	return mixHex(lo, hi, t)
 }
 
 func (m *Model) bottomLine() string {
@@ -367,8 +421,9 @@ func (m *Model) drawText(sb *strings.Builder) {
 	if m.showMatches && m.query != "" {
 		q, fold = m.queryRunes()
 	}
-	numFmt := fmt.Sprintf(" %%%dd ", gw-2)
-	blankGutter := strings.Repeat(" ", gw)
+	fw := m.stampFrameW() // Stamper: frames round the stamped areas (stamp_look.go)
+	numFmt := fmt.Sprintf(" %%%dd ", gw-2-fw)
+	blankGutter := strings.Repeat(" ", gw-fw)
 
 	for _, v := range m.screenRows() {
 		tw := fullTW
@@ -376,7 +431,7 @@ func (m *Model) drawText(sb *strings.Builder) {
 		if r >= len(b.Lines) {
 			sb.WriteString(sgr(cGutterLine, cBG, false, false, false))
 			sb.WriteString(blankGutter)
-			sb.WriteString(strings.Repeat(" ", max(tw, 0)))
+			sb.WriteString(strings.Repeat(" ", max(tw+2*fw, 0)))
 			sb.WriteString(ansiReset)
 			sb.WriteByte('\n')
 			continue
@@ -390,16 +445,30 @@ func (m *Model) drawText(sb *strings.Builder) {
 		if isCur && !hasSel {
 			rowBG = cCurrentLine
 		}
+		rowBG = m.glowBG(r, rowBG) // changed by another program a moment ago (reload.go)
 		// line number
 		if isCur {
 			sb.WriteString(sgr(cCurrentNum, rowBG, true, false, false))
 		} else {
 			sb.WriteString(sgr(cLineNumber, cBG, false, false, false))
 		}
+		gut := blankGutter // a wrapped line carrying on
 		if v.k == 0 {
-			sb.WriteString(fmt.Sprintf(numFmt, r+1))
-		} else {
-			sb.WriteString(blankGutter) // a wrapped line carrying on
+			gut = fmt.Sprintf(numFmt, r+1)
+		}
+		sb.WriteString(gut)
+		if fw > 0 {
+			sb.WriteString(m.stampEdgeLeft(r, rowBG)) // the left of its frame (stamp_look.go)
+		}
+		if fw > 0 && v.k == 0 {
+			if k, ok := stampMarker(line); ok {
+				m.stampBand(sb, line, k, r, tw) // a stamp's line: the top of its frame (stamp_look.go)
+				continue
+			}
+			if m.stampRole(r) == frBottom {
+				m.stampBottom(sb, r, tw, rowBG) // the blank line under an area: the frame's bottom
+				continue
+			}
 		}
 		if off := m.rowOffset(r, v.k); off > 0 { // centred, or a wrapped row: space in front of it
 			sb.WriteString(sgr(cText, rowBG, false, false, false))
@@ -484,6 +553,11 @@ func (m *Model) drawText(sb *strings.Builder) {
 				glyph = "·"
 				cl.fg = cLineNumber
 			}
+			if fw > 0 && !inSel {
+				if g, ok := m.stampGlyph(r, c, line, &cl); ok { // table lines, a title's gold (stamp_look.go)
+					glyph = g
+				}
+			}
 			if x+w <= m.left {
 				x += w
 				continue
@@ -517,6 +591,9 @@ func (m *Model) drawText(sb *strings.Builder) {
 		if used < tw {
 			sb.WriteString(sgr(cText, rowBG, false, false, false))
 			sb.WriteString(strings.Repeat(" ", tw-used))
+		}
+		if fw > 0 {
+			sb.WriteString(m.stampEdgeRight(r, rowBG)) // the right of its frame (stamp_look.go)
 		}
 		sb.WriteString(ansiReset)
 		sb.WriteByte('\n')

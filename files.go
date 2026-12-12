@@ -195,10 +195,10 @@ func (m *Model) openPath(path string) tea.Cmd {
 		m.top, m.topSub, m.left, m.savePaused, m.saveErr = 0, 0, 0, false, ""
 		m.resetHighlighter()
 		m.storeTab()
-		return nil
+		return m.stampOpened() // a .stamped file: Stamper mode (stamp.go)
 	}
 	m.addTab(nb)
-	return nil
+	return m.stampOpened()
 }
 
 // maxFolderTabs is the most files one folder opens as tabs; folderScan is
@@ -335,6 +335,7 @@ var codeKinds = []struct{ endings, names string }{
 	{"go py pyw pyi pyx pxd rs c h cpp cc cxx c++ hpp hh hxx ipp inl tpp m mm java kt kts scala sc groovy gvy " +
 		"swift rb rake php phtml cs csx fs fsi fsx vb lua luau dart zig ex exs erl hrl gleam hs lhs ml mli " +
 		"re rei clj cljs cljc nim nims cr jl r rmd pl pm raku rakumod sql psql plsql glsl vert frag comp geom " +
+		"vs gs tcs tes vsh fsh gsh tesc tese " +
 		"hlsl wgsl metal cu cuh vim el lisp lsp scm ss rkt fnl janet gd gdshader asm s nasm v sv svh vhd vhdl " +
 		"ada adb ads f f90 f95 f03 for pas pp lpr d odin hx sol move cairo vy mojo vala qml ino pde tcl awk " +
 		"proto graphql gql thrift prisma smithy wat applescript ahk au3 bas", ""},

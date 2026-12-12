@@ -187,6 +187,9 @@ func (m *Model) screenRows() []vrow {
 // rowOffset is how far right row k of line r sits: centred lines are
 // centred row by row; the rows a wrapped line carries on in, indented.
 func (m *Model) rowOffset(r, k int) int {
+	if off, ok := m.stampOffset(r); ok {
+		return off // a stamp's line: where its name is drawn (stamp_look.go)
+	}
 	if !m.wrap {
 		return m.lineOffset(r)
 	}

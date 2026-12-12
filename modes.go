@@ -30,10 +30,11 @@ var modes = []mode{
 	{"\U000f06a9", "⧈", "Brick", "write programs in plain English: brick builds them, colours every word by what it reads, and keeps learning", true},
 	{"\U000f14f7", "▥", "Codex", "books you can play, like HyperCard: pages of text, pictures, drawings, moving symbols and buttons, behind a cover", true},
 	{"\uf1c1", "❏", "Read", "read your PDFs: every one on the computer, on shelves, each page in full colour, drawn with text or as its words", true},
+	{"\U000f0d39", "✠", "Stamper", "write as in Text mode, stamp titles, text blocks, tables, diagrams and footers, then make them codex pages", true},
 }
 
 // modeWords are the names sy takes on the command line: sy design, sy slide ...
-var modeWords = map[string]int{"text": 0, "design": 1, "slide": 2, "slides": 2, "diary": 3, "book": 4, "draw": 5, "manager": 6, "brick": 7, "codex": 8, "read": 9}
+var modeWords = map[string]int{"text": 0, "design": 1, "slide": 2, "slides": 2, "diary": 3, "book": 4, "draw": 5, "manager": 6, "brick": 7, "codex": 8, "read": 9, "stamper": 10, "stamp": 10}
 
 // Icons come from the Nerd Font symbols kitty (and some other terminals)
 // carry. Elsewhere plain symbols are used so nothing shows as an empty box.
@@ -140,6 +141,9 @@ func (m *Model) setMode(i int) tea.Cmd {
 	if m.mode == drawMode {
 		m.drawLeave() // a stroke ends and the drawing is saved (draw.go)
 	}
+	if m.mode == stampMode {
+		m.leaveStamp() // stamp.go
+	}
 	m.mode = i
 	if i == brickMode {
 		m.say(modes[i].Icon() + "  Brick mode. Write plain English · Alt+R runs it · Alt+C checks again · Alt+P the brain's fixes · F1 help.")
@@ -161,6 +165,10 @@ func (m *Model) setMode(i int) tea.Cmd {
 	}
 	if i == drawMode {
 		return tea.Batch(m.enterDraw(), m.tellKittyMode()) // draw.go
+	}
+	if i == stampMode {
+		m.enterStamp() // stamp.go
+		return m.tellKittyMode()
 	}
 	if i == designMode {
 		m.ds()
@@ -196,9 +204,12 @@ func (m *Model) modeCols() int {
 // modeColsShown is how many tiles are side by side in the box drawn now:
 // 1 when a small window shows one line per mode.
 func (m *Model) modeColsShown() int {
-	for tight := 0; tight <= 5; tight++ { // the same choice modesBox makes
+	for tight := 0; tight <= 6; tight++ { // the same choice modesBox makes
 		box := m.modesBoxAt(tight)
 		if lipgloss.Height(box) <= m.height-2 && lipgloss.Width(box) <= m.width {
+			if tight == 6 {
+				return 2
+			}
 			if tight >= 2 {
 				return 1
 			}
@@ -229,7 +240,7 @@ func (m *Model) modeStep(sel int, down bool) int {
 // description.
 func (m *Model) modesBox() string {
 	var box string
-	for tight := 0; tight <= 5; tight++ { // 4: one line per mode and no title, for very small windows; 5: the lines alone
+	for tight := 0; tight <= 6; tight++ { // 4: one line per mode and no title, for very small windows; 5: the lines alone; 6: short lines, two side by side
 		box = m.modesBoxAt(tight)
 		if lipgloss.Height(box) <= m.height-2 && lipgloss.Width(box) <= m.width {
 			break
@@ -242,7 +253,15 @@ func (m *Model) modesBoxAt(tight int) string {
 	bg := cBarBG
 	cols := m.modeCols()
 	var rows []string
-	if tight < 2 {
+	if tight == 6 {
+		for start := 0; start < len(modes); start += 2 {
+			pair := []string{m.modeLineShort(start)}
+			if start+1 < len(modes) {
+				pair = append(pair, m.modeLineShort(start+1))
+			}
+			rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, pair...))
+		}
+	} else if tight < 2 {
 		for start := 0; start < len(modes); start += cols {
 			var tiles []string
 			for i := start; i < min(start+cols, len(modes)); i++ {
@@ -265,9 +284,9 @@ func (m *Model) modesBoxAt(tight int) string {
 		Render(glowText(icon("\uf0ec  ", "◆  ")+"M O D E S", bg))
 	md := modes[m.modeSel]
 	what := wrapWords(md.what, max(width-4, 20))
-	hint := fmt.Sprintf("arrows or 1–%d choose · Enter switches · Esc closes", len(modes))
+	hint := fmt.Sprintf("arrows or 1–%d choose · Enter switches · Esc closes", min(len(modes), 9))
 	if lipgloss.Width(hint) > width {
-		hint = fmt.Sprintf("1–%d · Enter · Esc", len(modes))
+		hint = fmt.Sprintf("1–%d · Enter · Esc", min(len(modes), 9))
 	}
 	var parts []string
 	if tight == 0 {
@@ -279,6 +298,9 @@ func (m *Model) modesBoxAt(tight int) string {
 	}
 	if tight < 5 {
 		parts = append(parts, center(cEmber, true, false, md.Icon()+"  "+md.name))
+	}
+	if tight == 6 {
+		parts = []string{grid}
 	}
 	if tight < 3 {
 		for _, w := range what {
@@ -315,6 +337,18 @@ func (m *Model) modeLine(i int) string {
 	}
 	return st(cAccent, true).Render(mark) + st(cDim, false).Render(fmt.Sprintf("%d  ", i+1)) +
 		st(cEmber, true).Render(md.Icon()+"  "+fmt.Sprintf("%-8s", md.name)) + st(cDim, false).Render("  ") + state + st(cDim, false).Render(" ")
+}
+
+// modeLineShort is a mode in a few letters, two side by side, for the smallest windows.
+func (m *Model) modeLineShort(i int) string {
+	bg, mark := cBarBG, " "
+	if i == m.modeSel {
+		bg, mark = cSelection, "▶"
+	}
+	st := func(fg string, bold bool) lipgloss.Style {
+		return lipgloss.NewStyle().Foreground(hex(fg)).Background(hex(bg)).Bold(bold)
+	}
+	return st(cAccent, true).Render(mark) + st(cEmber, true).Render(modes[i].Icon()+" "+fmt.Sprintf("%-8s", modes[i].name)) + st(cDim, false).Render(" ")
 }
 
 // modeTile draws one mode as a small block: number, icon, name, state.

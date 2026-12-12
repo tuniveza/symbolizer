@@ -90,7 +90,7 @@ func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	case "tab":
-		if m.prompt == pOpen || m.prompt == pSaveAs || m.prompt == pName || m.prompt == pDesignFile || m.prompt == pCodexImage || m.prompt == pCodexAltImage {
+		if m.prompt == pOpen || m.prompt == pSaveAs || m.prompt == pName || m.prompt == pDesignFile || m.prompt == pCodexImage || m.prompt == pCodexAltImage || m.prompt == pStampImage {
 			m.completePath()
 			return nil
 		}
@@ -172,6 +172,12 @@ func (m *Model) promptEnter(_ bool) tea.Cmd {
 			return nil
 		}
 		return m.codexUseImage(path, kind == pCodexAltImage)
+	case pStampImage:
+		path := expandPath(strings.Trim(strings.TrimSpace(value), `'"`))
+		if path == "" {
+			return nil
+		}
+		return m.stampUseImage(path) // stamp_table.go
 	case pDesignFile:
 		path := expandPath(strings.Trim(strings.TrimSpace(value), `'"`))
 		if path == "" {

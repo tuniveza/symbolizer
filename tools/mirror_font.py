@@ -20,13 +20,13 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools import subset
 
-SOURCE = "/usr/share/fonts/TTF/AgaveNerdFont-Regular.ttf"
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOURCE = "/usr/share/fonts/TTF/AgaveNerdFont-Regular.ttf"
 OUT = os.path.join(HERE, "fonts", "SymbolizerMirror.ttf")
 INSTALL = os.path.expanduser("~/.local/share/fonts/SymbolizerMirror.ttf")
 
 # the mode icons (modes.go); keep the two lists the same
-ICONS = [0xF040, 0xF03D8, 0xF0428, 0xF02D, 0xF05DA, 0xF0F49, 0xF07C, 0xF06A9, 0xF14F7]
+ICONS = [0xF040, 0xF03D8, 0xF0428, 0xF02D, 0xF05DA, 0xF0F49, 0xF07C, 0xF06A9, 0xF14F7, 0xF1C1, 0xF0D39]
 
 
 def mirrored(cp):

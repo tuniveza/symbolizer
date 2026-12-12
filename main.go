@@ -87,6 +87,7 @@ func main() {
 	designFrames, designSaveLater, designAnims = true, true, true
 	p := tea.NewProgram(m, tea.WithFPS(120)) // 120: the most Bubble Tea allows, smoother scrolling
 	syProgram = p                            // Codex sends its real-font pictures through it (codex_letters.go)
+	reloadOnSignal(p)                        // SIGUSR1: save, then start again as the newest build (reload_self.go)
 	_, err = p.Run()
 	roomSound.quiet() // the music stopped (design_music.go)
 	if m.design != nil {
@@ -102,11 +103,17 @@ func main() {
 		}
 	}
 	m.saveLastOpen()
-	closeIdleSyTerms() // its idle sy term panes go too: the window closes (syterm.go)
-	brPreviewQuit()    // and brick's live window (brick_builder.go)
-	runQuit()          // and a program run with F5 (run_window.go)
-	codexShadeDrop()   // the desktop shader may cover it again (codex_shade.go)
+	if !reloading.Load() {
+		closeIdleSyTerms() // its idle sy term panes go too: the window closes (syterm.go)
+	}
+	brPreviewQuit()  // and brick's live window (brick_builder.go)
+	runQuit()        // and a program run with F5 (run_window.go)
+	codexShadeDrop() // the desktop shader may cover it again (codex_shade.go)
+	session := runDir
 	releaseSession()
+	if reloading.Load() && err == nil {
+		reloadSelf(session) // does not come back if it works
+	}
 	if runDir != "" {
 		fmt.Println("Session " + sessionName(runDir) + " stays open: sy opens it again. (AltGr+S, then Q closes it.)")
 	}

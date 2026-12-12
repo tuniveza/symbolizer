@@ -26,15 +26,16 @@ func (m *Model) zone() (left, text, right int) {
 		avail = r.w // a panel (panes.go)
 	}
 	gw := m.gutterWidth()
+	fw := m.stampFrameW() // Stamper: the right of the frames, after the text (stamp_look.go)
 	want := m.zoneWidth
 	if want <= 0 {
 		want = defaultZone
 	}
 	if gw+want+6 > avail { // no room for margins worth having
-		return 0, max(avail-gw, 1), 0
+		return 0, max(avail-gw-fw, 1), 0
 	}
 	left = (avail - gw - want) / 2
-	return left, want, avail - gw - want - left
+	return left, max(want-fw, 1), avail - gw - want - left
 }
 
 // marginHandles are the screen columns of the two handle lines.
@@ -44,7 +45,7 @@ func (m *Model) marginHandles() (leftX, rightX int, ok bool) {
 		return 0, 0, false
 	}
 	base := m.treeWidth()
-	return base + left - 1, base + left + m.gutterWidth() + text, true
+	return base + left - 1, base + left + m.gutterWidth() + text + m.stampFrameW(), true
 }
 
 // marginRow draws one row of a margin, with its handle on the inner edge.
