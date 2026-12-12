@@ -184,6 +184,9 @@ func (m *Model) View() tea.View {
 		content = m.overlayMicro(content) // micro.go
 	}
 	content = m.overlayPlate(content)
+	if m.buildBar {
+		content = strings.TrimSuffix(content, "\n") + "\n" + m.buildBarRow() // build_bar.go
+	}
 	v := tea.NewView(content)
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -325,6 +328,9 @@ func (m *Model) statusBar() string {
 			right := t.sign + m.lampSign() + stStatus.Render("  ") + stStatusDim.Render(strings.Join(t.parts, "  ·  ")) + syRight
 			if gap := m.width - lipgloss.Width(l) - lipgloss.Width(right); gap >= 1 {
 				mid, named := centreName(m.width, lipgloss.Width(l), gap)
+				if m.buildBar { // the name has its own bar (build_bar.go)
+					mid, named = stStatus.Render(strings.Repeat(" ", gap)), true
+				}
 				if named || !needName || buildName == "" {
 					return l + mid + right
 				}

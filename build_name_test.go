@@ -28,6 +28,7 @@ func TestBuildNameCentred(t *testing.T) {
 	defer func() { buildName = old }()
 	buildName = "Amber Fox"
 	m := newTest(t, "hello")
+	m.buildBar = false // a short window: the name in the status bar (build_bar.go)
 	m.width = 200
 	bar := ansi.Strip(m.statusBar())
 	i := strings.Index(bar, "◈\u00a0Amber Fox\u00a0◈")
