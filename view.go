@@ -329,7 +329,7 @@ func (m *Model) statusBar() string {
 func centreName(width, leftW, gap int) string {
 	name := buildName
 	if name != "" {
-		name = "◈ " + name
+		name = "◈ " + name + " ◈"
 	}
 	nw := lipgloss.Width(name)
 	at := (width-nw)/2 - leftW // where it starts, counted from the gap's start

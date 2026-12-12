@@ -30,11 +30,11 @@ func TestBuildNameCentred(t *testing.T) {
 	m := newTest(t, "hello")
 	m.width = 200
 	bar := ansi.Strip(m.statusBar())
-	i := strings.Index(bar, "◈ Amber Fox")
+	i := strings.Index(bar, "◈ Amber Fox ◈")
 	if i < 0 {
 		t.Fatalf("no name in %q", bar)
 	}
-	mid := len([]rune(bar[:i])) + len([]rune("◈ Amber Fox"))/2
+	mid := len([]rune(bar[:i])) + len([]rune("◈ Amber Fox ◈"))/2
 	if mid < 200/2-2 || mid > 200/2+2 {
 		t.Fatalf("name should be in the middle (column %d of 200): %q", mid, bar)
 	}
