@@ -93,7 +93,8 @@ A chapter a day, in plain-text pages.\
 **Left&nbsp;/&nbsp;Right** turn the pages, and **Alt&nbsp;+&nbsp;N** starts a new one.
 
 **✐ Draw**\
-Draw with the terminal: pen, fineliner, pencil, marker, highlighter, glitter pen and brush.\
+Draw with the terminal.\
+The tools are a pen, fineliner, pencil, marker, highlighter, glitter pen and brush.\
 Draw on a blank drawing, or as a layer over a note.
 
 **▦ Manager**\
