@@ -10,15 +10,15 @@
 <img src="https://img.shields.io/badge/brick-inside-ff3704?style=for-the-badge&labelColor=161616" alt="brick inside">
 
 ### Your whole workspace, in the terminal.
-Write and code · keep a diary · run your projects · design rooms · make programs from plain English
+Write and code · keep a diary · design rooms · draw · read your PDFs · stamp pages into books · make programs from plain English
 
 Embers on charcoal. It saves by itself.
 
-[Install](#-install) · [Keys](#-keys) · [Modes](#-modes) · [Brick](#-brick) · [Design](#-design) · [More](#-more)
+[Install](#-install) · [Keys](#-keys) · [Modes](#-modes) · [Stamper](#-stamper) · [Brick](#-brick) · [Design](#-design) · [More](#-more)
 
 <br>
 
-<img src="docs/media/hero.png" alt="Symbolizer editing a Go file: the SYMBOLIZER top panel, centred code, the time in words, the weather and the status bar" width="880">
+<img src="docs/media/hero.png" alt="Symbolizer editing a Go file: the SYMBOLIZER top panel, centred code, the time and date in words, and the status bar with the build name in the centre" width="880">
 
 </div>
 
@@ -38,8 +38,10 @@ Needs **Go 1.27**. Best in **[kitty](https://sw.kovidgoyal.net/kitty/)** with a 
 ```text
 sy                 carry on where you left off
 sy notes.txt       open a file          sy ~/web     the folder's own session
+sy --new           a new session        sy -t        every text file here, as tabs
 sy diary           Diary                sy manager   Manager
 sy brick           Brick                sy design    Design
+sy draw            Draw                 sy book.stamped   Stamper
 ```
 
 **F1** shows every key · **Alt + Q** quits · nothing is ever unsaved
@@ -70,20 +72,49 @@ Hold a key and the arrows change what they do. The status bar always says which.
 
 ## ✦ Modes
 
-**Alt + M** switches between them.
+**Alt + M** switches between them (or **Alt + M**, then the mode's number).
 
 | | |
 |:---|:---|
 | **Text** | The editor. A centred column, syntax colours, Emmet in web files, brackets that close themselves. |
-| **Diary** | A chapter a day, plain-text pages. **Left / Right** turn pages, **Alt + N** a new one. |
-| **Manager** | All your projects on one screen. Type to search, **F6** run, **F7** build. |
-| **Brick** | Programs written in plain English. [See below](#-brick). |
 | **Design** | A board made of text: rooms with walls, a floor and windows. [See below](#-design). |
+| **Diary** | A chapter a day, plain-text pages. **Left / Right** turn pages, **Alt + N** a new one. |
+| **Draw** | Draw with the terminal: pen, fineliner, pencil, marker, highlighter, glitter pen and brush, on a blank drawing or as a layer over a note. |
+| **Manager** | Everything in `~/an` on one screen: each category, project and folder, its size and last change. Type to search, **F6** run, **F7** build. |
+| **Brick** | Programs written in plain English. [See below](#-brick). |
 | **Codex** | Books you can play: pages of text, pictures, drawings, symbols and buttons. **E** edits. **Alt + arrows** move a thing. **B** gives any thing a border (16 kinds). **Y** changes a button's look (16 kinds). **+ / −** make any thing bigger or smaller, or drag its corner **◢** with the mouse. Pictures fill their space; **Z** shows one whole. On the cover, **B** picks its frame (gilt, 16 borders, or none) and **Alt+B** every page's border. **Q** goes back to Design when the codex was opened there. |
+| **Read** | Every PDF on the computer, on shelves, each page in full colour. **AltGr + R** opens the reader beside the code. Click a line on a contents page to go to that page: the printed page number is matched to the PDF's own page. |
+| **Stamper** | Write as in Text, then stamp titles, text blocks, tables, diagrams and footers, and make codex pages from them. [See below](#-stamper). |
 
 <div align="center">
 <img src="docs/media/diary.gif" alt="Diary pages turned one by one, the all-pages view, then the modes box" width="880">
 </div>
+
+<br>
+
+## ✦ Stamper
+
+Write as you would in Text mode. Then **stamp** each part of the page with what it is.
+Each kind gets its own frame, and the stamps turn into finished **codex pages**.
+
+<div align="center">
+<img src="docs/media/stamper.gif" alt="Stamper: plain paragraphs stamped in one go as a title, text blocks and a footer, a table made and filled in the table editor, then made into a codex page and opened" width="880">
+</div>
+
+| Key | |
+|:---:|:---|
+| **Alt + 1 … 5** | stamp a ◆ title · ¶ text block · ╬ table · ◇ diagram · ▁ footer |
+| **Alt + 0** | take the stamp off |
+| **Ctrl + T** | the stamp menu |
+| **Alt + Shift + A** | stamp the rest: each page starts with a title, each paragraph is a text block, a footer ends the page |
+| **Alt + Shift + C** | make the codex from the stamped pages (again: update it) |
+
+**Alt + 3** on a table opens the **table editor**: type in a cell, **Tab** to the next one.
+**Alt + arrows** add a row or column, **Alt + Shift + arrows** move one, **Alt + D** deletes a row.
+**Alt + I** puts a picture in a cell; it is copied next to the file. **Alt + S** inserts a symbol.
+
+Stamps are plain lines in the file (`◆ title`), so a `.stamped` file is still a text file.
+Opening a `.stamped` file starts Stamper by itself.
 
 <br>
 
@@ -150,12 +181,11 @@ A board you build with text: shapes with pictures, pages, notes, cabinets, drawe
 |:---|:---|
 | **Files** | **Alt + O** opens the file manager. Type to find any file. |
 | **Terminal** | **AltGr + T** opens a kitty terminal under the text. |
-| **Themes** | **Alt + T**: six themes, shown live on your text. |
+| **Themes** | **Alt + T** or **AltGr + M**: six themes, shown live on your text. |
 | **Learn** | **AltGr + L**: how to write the language you're in, today. |
 | **Sessions** | Everything open together (tabs, folder, panels) stays open until you close it, even when sy closes. **AltGr + S** shows it; then **N** new, **Q** close. Text with no name is kept anyway, and given a name from what it says. |
-| **Panels** | **AltGr + P**, then **N** new, **Q** close, **arrows** go to a panel, **R** resize. **AltGr + Shift + P** grabs a panel: the arrows move it, **P** leaves it. |
-| **Build and run** | **F5** or **AltGr + B** in Text mode: builds the project with its own `make.sh` and runs it in a window over the code. Works for every language a new project can be. |
-| **Read** | Every PDF on the computer, on shelves. **AltGr + R** opens the reader beside the code. Click a line on a contents page to go to that page: the book's printed number is matched to the PDF's own page. |
+| **Panels** | **AltGr + P** is panel mode: **N** new, **Q** close, **Alt + arrows** go to a panel, **Shift + arrows** move it to any side, **R** resize, **Esc** leaves. **AltGr + Shift + P** grabs a panel: the arrows move it, **P** leaves it. |
+| **Build and run** | **F5** or **AltGr + B** in Text mode: builds the folder with its own `make.sh` (or `Makefile`) and runs it in a window over the code. **F6** moves the program between sy and its own window. **Shift + F5** stops it. |
 | **Micro** | **Alt + Space**: a small panel with a stopwatch, a pomodoro, a timer and a tally, all in words ("four minutes and twelve seconds"). The stopwatch says each minute that goes by. |
 
 <div align="center">
