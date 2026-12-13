@@ -12,7 +12,8 @@
 ### Your whole workspace, in the terminal.
 
 Write and code · keep a diary · design rooms · draw<br>
-read your PDFs · stamp pages into books · make programs from plain English
+read your PDFs · stamp pages into books<br>
+make programs from plain English
 
 Embers on charcoal.<br>
 It saves by itself.
@@ -112,8 +113,10 @@ Programs written in plain English.\
 Books you can play.\
 Pages hold text, pictures, drawings, symbols and buttons.\
 **E** edits, and **Alt&nbsp;+&nbsp;arrows** move a thing.\
-**B** gives any thing a border, and **Y** changes a button's look (16 kinds each).\
-**+&nbsp;/&nbsp;−** make a thing bigger or smaller, or drag its corner **◢** with the mouse.\
+**B** gives any thing a border (16 kinds).\
+**Y** changes a button's look (16 kinds).\
+**+&nbsp;/&nbsp;−** make a thing bigger or smaller.\
+Or drag its corner **◢** with the mouse.\
 Pictures fill their space, and **Z** shows one whole.\
 On the cover, **B** picks its frame, and **Alt&nbsp;+&nbsp;B** every page's border.\
 **Q** goes back to Design when the codex was opened there.
@@ -152,14 +155,15 @@ The stamps turn into finished **codex pages**.
 | **Alt&nbsp;+&nbsp;0** | take the stamp off |
 | **Ctrl&nbsp;+&nbsp;T** | the stamp menu |
 | **Alt&nbsp;+&nbsp;Shift&nbsp;+&nbsp;A** | stamp the rest: titles, text blocks and footers |
-| **Alt&nbsp;+&nbsp;Shift&nbsp;+&nbsp;C** | make the codex from the stamped pages, or update it |
+| **Alt&nbsp;+&nbsp;Shift&nbsp;+&nbsp;C** | make the codex, or update it |
 
 Stamping the rest follows three rules.\
 Each page starts with a title.\
 Each paragraph is a text block.\
 A footer ends the page.
 
-**Alt&nbsp;+&nbsp;3** on a table opens the **table editor**, with the table in the middle.\
+**Alt&nbsp;+&nbsp;3** on a table opens the **table editor**.\
+The table sits in the middle of the screen.\
 Type in a cell, and **Tab** to the next one.\
 **Alt&nbsp;+&nbsp;arrows** add a row or a column.\
 **Alt&nbsp;+&nbsp;Shift&nbsp;+&nbsp;arrows** move one, and **Alt&nbsp;+&nbsp;D** deletes a row.\
@@ -214,16 +218,19 @@ brick builds all 40 exactly as meant.\
 On fresh scrambled paragraphs, it gets about 95% right.
 
 Every word has its own universe: 1.4 million of them.\
-They come from WordNet, Wiktionary, ConceptNet and the brain's own links.\
+They come from WordNet, Wiktionary and ConceptNet.\
+The brain's own links add more.\
 `python3 -m trainer.words position` shows one.
 
-It also knows the whole English dictionary, from WordNet and Wiktionary.\
+It also knows the whole English dictionary.\
+That comes from WordNet and Wiktionary.\
 That adds about 1,000 more verbs, each one test-built.\
 For example, `holler hello` writes hello.\
 It also knows colours, places and chatter it never shows.
 
 The language model teaches the brain.\
-What the brain reads right is learned, so next time it reads it by itself.\
+What the brain reads right is learned.\
+Next time, it reads it by itself.\
 Programs carry only the routines they use: `write hello` is 335 bytes.\
 An empty file shows lines to start with.\
 **F1** has the rest.
@@ -294,7 +301,8 @@ Text with no name is kept anyway, and named from what it says.
 **AltGr&nbsp;+&nbsp;Shift&nbsp;+&nbsp;P** grabs a panel: the arrows move it, and **P** lets go.
 
 **Build and run**\
-**F5** or **AltGr&nbsp;+&nbsp;B** in Text mode builds the folder and runs it over the code.\
+**F5** or **AltGr&nbsp;+&nbsp;B** in Text mode builds the folder.\
+Then it runs the program over the code.\
 It uses the folder's own `make.sh` or `Makefile`.\
 **F6** moves the program between sy and its own window.\
 **Shift&nbsp;+&nbsp;F5** stops it.
