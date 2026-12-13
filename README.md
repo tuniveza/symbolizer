@@ -130,7 +130,7 @@ The stamps turn into codex pages.\
 [See below](#-stamper).
 
 <div align="center">
-<img src="docs/media/diary.gif" alt="Diary pages turned one by one, the all-pages view, then the modes box" width="880">
+<img src="docs/media/diary.gif" alt="Diary pages turned one by one, the all-pages view, a new page written, then the modes box" width="880">
 </div>
 
 <br>
@@ -178,7 +178,7 @@ Opening a `.stamped` file starts Stamper by itself.
 It lives in this repo.\
 In Brick mode, every word is coloured by what brick reads it as.
 
-<img src="docs/media/brick.gif" alt="Brick mode: typing plain English, the bricks in use building up live, the brain inventing a 'splash' action, then Alt + R fixing the line and running the program" width="880">
+<img src="docs/media/brick.gif" alt="Brick mode: plain English typed line by line, the brain reading each line ('shout welcome' understood as 'write welcome'), then Alt+R building and running the program beside the code" width="880">
 
 *Type plain English.*\
 *The brain checks each line.*\
