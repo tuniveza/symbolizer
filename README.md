@@ -97,7 +97,8 @@ Draw with the terminal: pen, fineliner, pencil, marker, highlighter, glitter pen
 Draw on a blank drawing, or as a layer over a note.
 
 **▦ Manager**\
-Everything in `~/an` on one screen, with each folder's size and last change.\
+Everything in `~/an` on one screen.\
+Each folder shows its size and last change.\
 Type to search.\
 **F6** runs a project, and **F7** builds it.
 
@@ -106,7 +107,8 @@ Programs written in plain English.\
 [See below](#-brick).
 
 **▥ Codex**\
-Books you can play: pages of text, pictures, drawings, symbols and buttons.\
+Books you can play.\
+Pages hold text, pictures, drawings, symbols and buttons.\
 **E** edits, and **Alt&nbsp;+&nbsp;arrows** move a thing.\
 **B** gives any thing a border, and **Y** changes a button's look (16 kinds each).\
 **+&nbsp;/&nbsp;−** make a thing bigger or smaller, or drag its corner **◢** with the mouse.\
@@ -120,7 +122,8 @@ Every PDF on the computer, on shelves, each page in full colour.\
 Click a line on a contents page to go to that page.
 
 **✠ Stamper**\
-Write as in Text, then stamp titles, text blocks, tables, diagrams and footers.\
+Write as in Text mode.\
+Then stamp titles, text blocks, tables, diagrams and footers.\
 The stamps turn into codex pages.\
 [See below](#-stamper).
 
@@ -143,7 +146,7 @@ The stamps turn into finished **codex pages**.
 
 | Key | |
 |:---:|:---|
-| **Alt&nbsp;+&nbsp;1&nbsp;…&nbsp;5** | stamp a ◆ title · ¶ text block · ╬ table · ◇ diagram · ▁ footer |
+| **Alt&nbsp;+&nbsp;1&nbsp;…&nbsp;5** | ◆ title · ¶ text · ╬ table · ◇ diagram · ▁ footer |
 | **Alt&nbsp;+&nbsp;0** | take the stamp off |
 | **Ctrl&nbsp;+&nbsp;T** | the stamp menu |
 | **Alt&nbsp;+&nbsp;Shift&nbsp;+&nbsp;A** | stamp the rest: titles, text blocks and footers |
@@ -184,7 +187,7 @@ In Brick mode, every word is coloured by what brick reads it as.
 | **Alt&nbsp;+&nbsp;R** | run it: built while you type, so it starts at once |
 | **Alt&nbsp;+&nbsp;C** | check every line again |
 | **Alt&nbsp;+&nbsp;P** | pick one of the brain's fixes (**Esc** goes back) |
-| **Alt&nbsp;+&nbsp;B** | the builder: the program as blocks, with only the bricks that fit |
+| **Alt&nbsp;+&nbsp;B** | the builder: the program as blocks.<br>Its tray holds only the bricks that fit. |
 | **Alt,&nbsp;Alt,&nbsp;B** | tap Left Alt twice, then B: brick mode from any mode |
 | **F12** | brick learning on or off, in any mode |
 
@@ -199,10 +202,12 @@ Each line shows how many bytes it builds.
 
 When the brain has a fix, **Alt&nbsp;+&nbsp;R** writes it in before running.\
 **Ctrl&nbsp;+&nbsp;Z** takes it back.\
-The brain learned where messy directions end from thousands of scrambled paragraphs.\
+The brain learned from thousands of scrambled paragraphs.\
+It knows where messy directions end.\
 So colours and places stay with the right line.
 
-brick's hardest messy-English test has 40 run-on paragraphs (`brick/tools/bench.py`).\
+brick's hardest messy-English test has 40 run-on paragraphs.\
+The test is `brick/tools/bench.py`.\
 brick builds all 40 exactly as meant.\
 On fresh scrambled paragraphs, it gets about 95% right.
 
@@ -211,7 +216,8 @@ They come from WordNet, Wiktionary, ConceptNet and the brain's own links.\
 `python3 -m trainer.words position` shows one.
 
 It also knows the whole English dictionary, from WordNet and Wiktionary.\
-That adds about 1,000 more verbs, each test-built: `holler hello` writes hello.\
+That adds about 1,000 more verbs, each one test-built.\
+For example, `holler hello` writes hello.\
 It also knows colours, places and chatter it never shows.
 
 The language model teaches the brain.\
@@ -229,7 +235,8 @@ Your diary is read only when you switch it on.
 ## ✦ Design
 
 A board you build with text.\
-It holds shapes with pictures, pages, notes, cabinets, drawers, racks, boards and boxes.
+It holds shapes with pictures, pages and notes.\
+It also holds cabinets, drawers, racks, boards and boxes.
 
 - **Alt&nbsp;+&nbsp;N** places a new thing, and **drag** moves it.
 - **X&nbsp;X** deletes, and **Ctrl&nbsp;+&nbsp;Z** undoes.
@@ -238,7 +245,8 @@ It holds shapes with pictures, pages, notes, cabinets, drawers, racks, boards an
 - Every room has **4 walls** and a **floor**, each a board of its own.
 - **AltGr&nbsp;+&nbsp;R** turns to the next wall.
 - **AltGr&nbsp;+&nbsp;F** looks down at the floor, the place for unfinished things.
-- Each room has a few **windows**, with the town and little text people outside.
+- Each room has a few **windows** with the town outside.
+- Little text people go about in the town.
 - **M** turns the chiptune music on or off.
 - **AltGr&nbsp;+&nbsp;N**, then **R**, adds a room with a door to it.
 - **AltGr&nbsp;+&nbsp;N**, then **W**, adds a wall, and **L** a level with stairs.
@@ -271,7 +279,8 @@ Type to find any file.
 **AltGr&nbsp;+&nbsp;L** shows how to write the language you're in, today.
 
 **Sessions**\
-Everything open together stays open until you close it, even when sy closes.\
+Everything open together stays open until you close it.\
+It stays open even when sy closes.\
 That means the tabs, the folder and the panels.\
 **AltGr&nbsp;+&nbsp;S** shows the sessions: **N** makes a new one, **Q** closes one.\
 Text with no name is kept anyway, and named from what it says.
