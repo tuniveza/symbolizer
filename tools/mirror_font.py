@@ -20,13 +20,13 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools import subset
 
-SOURCE = "/usr/share/fonts/TTF/AgaveNerdFont-Regular.ttf"
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOURCE = "/usr/share/fonts/TTF/AgaveNerdFont-Regular.ttf"
 OUT = os.path.join(HERE, "fonts", "SymbolizerMirror.ttf")
 INSTALL = os.path.expanduser("~/.local/share/fonts/SymbolizerMirror.ttf")
 
 # the mode icons (modes.go); keep the two lists the same
-ICONS = [0xF040, 0xF03D8, 0xF0428, 0xF02D, 0xF05DA, 0xF0F49, 0xF07C, 0xF06A9, 0xF14F7]
+ICONS = [0xF040, 0xF03D8, 0xF0428, 0xF02D, 0xF05DA, 0xF0F49, 0xF07C, 0xF06A9, 0xF14F7, 0xF1C1, 0xF0D39]
 
 
 def mirrored(cp):
@@ -42,11 +42,28 @@ def main():
     # flipped outlines, drawn before the font is cut down
     flipped = {}
     for cp, name in names.items():
+        # kitty draws a wide icon (wider than its cell) over two cells, from
+        # the left of the first: the flipped one goes against the right of
+        # the two, so the two mode blocks mirror each other exactly. A small
+        # icon is flipped round its own middle and stays in its cell.
         width = src["hmtx"][name][0]
+        g = src["glyf"][name]
+        g.recalcBounds(src["glyf"])
+        across = 2 * width if g.xMax > width else g.xMin + g.xMax
         rec = DecomposingRecordingPen(gs)
         gs[name].draw(rec)
         pen = TTGlyphPen(None)
-        rec.replay(TransformPen(ReverseContourPen(pen), (-1, 0, 0, 1, width, 0)))
+        rec.replay(TransformPen(ReverseContourPen(pen), (-1, 0, 0, 1, across, 0)))
+        if g.xMax > width:
+            # kitty ignores where an icon starts and draws its ink from the left
+            # of the two cells; a speck too small to see at the far left makes
+            # the ink start there, so the flipped icon really sits on the right
+            y = (g.yMin + g.yMax) // 2
+            pen.moveTo((0, y))
+            pen.lineTo((0, y + 1))
+            pen.lineTo((1, y + 1))
+            pen.lineTo((1, y))
+            pen.closePath()
         flipped[name] = pen.glyph()
 
     opts = subset.Options()

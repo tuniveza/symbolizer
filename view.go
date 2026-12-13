@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -125,6 +127,8 @@ func (m *Model) View() tea.View {
 		var rows []string
 		if m.inBrick() && m.brick != nil && m.brick.bd.on {
 			rows = m.builderRows(m.textHeight()) // the program as blocks (brick_builder.go)
+		} else if m.stampTableOn() {
+			rows = m.stampTableRows(m.textHeight()) // Stamper's table editor (stamp_table.go)
 		} else if m.panesOn() {
 			rows = m.withReadPanel(m.paneRows()) // the panels (panes.go)
 		} else {
@@ -134,7 +138,8 @@ func (m *Model) View() tea.View {
 			rows = m.withReadPanel(rows) // the reader beside the code (read_panel.go)
 		}
 		if m.mode == 0 {
-			rows = m.withRunBox(rows) // a program's window over the code (run_box.go)
+			rows = m.withRunBox(rows)                // a program's window over the code (run_box.go)
+			rows = append(rows, m.runPanelRows()...) // F5's build panel, under the code
 		}
 		for _, r := range rows {
 			sb.WriteString(r)
@@ -143,7 +148,11 @@ func (m *Model) View() tea.View {
 		if m.inBrick() {
 			m.brickRows(&sb) // brick's panel (brick_mode.go)
 		}
-		sb.WriteString(paintRow(m.infoLine(), m.height-3, m.width))
+		if m.inStamp() {
+			sb.WriteString(paintRow(m.stampBar(), m.height-3, m.width)) // Stamper's keys (stamp_bar.go)
+		} else {
+			sb.WriteString(paintRow(m.infoLine(), m.height-3, m.width))
+		}
 		sb.WriteByte('\n')
 		sb.WriteString(paintRow(m.statusBar(), m.height-2, m.width))
 		sb.WriteByte('\n')
@@ -202,6 +211,9 @@ func (m *Model) cursor() *tea.Cursor {
 	}
 	if m.prompt == pNone && m.inBrick() && m.brick != nil && m.brick.bd.on {
 		return nil // the builder marks its chosen block itself (brick_builder.go)
+	}
+	if m.prompt == pNone && m.stampTableOn() {
+		return nil // the table editor marks its chosen cell itself (stamp_table.go)
 	}
 	if m.prompt != pNone {
 		c := m.input.Cursor()
@@ -274,45 +286,112 @@ func (m *Model) statusBar() string {
 		short = stStatusDim.Render("  ✓")
 	}
 
-	var parts []string
+	var sel string
 	if s, e, ok := b.Selection(); ok {
 		n := len([]rune(b.Get(s, e)))
 		if e.Row > s.Row {
-			parts = append(parts, fmt.Sprintf("%d letters, %d lines selected", n, e.Row-s.Row+1))
+			sel = fmt.Sprintf("%d letters, %d lines selected", n, e.Row-s.Row+1)
 		} else {
-			parts = append(parts, fmt.Sprintf("%d selected", n))
+			sel = fmt.Sprintf("%d selected", n)
 		}
 	}
-	parts = append(parts, m.hl.Name)
-	parts = append(parts, fmt.Sprintf("Ln %d, Col %d", b.Cursor.Row+1, b.Cursor.Col+1))
-	parts = append(parts, fmt.Sprintf("%d lines", len(b.Lines)))
-	// On a narrow window, shorten in this order: the saving words, the build
-	// number (first its time, then all of it), the line count, the language, the key mode word (its mark
-	// stays). The cursor position always stays.
-	full, small := m.keyModeSign(false), m.keyModeSign(true)
-	withBuild, shortBuild := parts, parts
+	pos := fmt.Sprintf("Ln %d, Col %d", b.Cursor.Row+1, b.Cursor.Col+1)
+	lines := fmt.Sprintf("%d lines", len(b.Lines))
+	shortNumber := ""
 	if buildNumber != "" {
-		withBuild = append(parts[:len(parts):len(parts)], buildNumber)
-		// Short: just the commit, without the time it was built.
-		shortBuild = append(parts[:len(parts):len(parts)], strings.Join(strings.Fields(buildNumber)[:2], " "))
+		shortNumber = strings.Join(strings.Fields(buildNumber)[:2], " ") // the commit, without the build's time
 	}
+	full, small := m.keyModeSign(false), m.keyModeSign(true)
+
+	// Four bars on one line (status_bars.go). On a narrow window, shorten in
+	// this order: the saving words, the build number (first its time, then
+	// all of it), the line count, the language, the key mode word (its mark
+	// stays). The cursor position always stays. The build's name comes before
+	// all of those: first the longest layout that still leaves it room.
+	y := m.height - 2
 	tries := []struct {
-		state string
-		sign  string
-		parts []string
+		state, sign  string
+		lang, nlines bool
+		number       string
 	}{
-		{state, full, withBuild}, {short, full, withBuild}, {short, full, shortBuild}, {short, full, parts}, {short, full, parts[:len(parts)-1]},
-		{short, full, parts[len(parts)-2 : len(parts)-1]}, {short, small, parts[len(parts)-2 : len(parts)-1]},
+		{state, full, true, true, buildNumber}, {short, full, true, true, buildNumber}, {short, full, true, true, shortNumber},
+		{short, full, true, true, ""}, {short, full, true, false, ""}, {short, full, false, false, ""}, {short, small, false, false, ""},
 	}
-	for _, t := range tries {
-		l := left + t.state
-		right := t.sign + m.lampSign() + stStatus.Render("  ") + stStatusDim.Render(strings.Join(t.parts, "  ·  ")) + syRight
-		if gap := m.width - lipgloss.Width(l) - lipgloss.Width(right); gap >= 1 {
-			return l + stStatus.Render(strings.Repeat(" ", gap)) + right
+	name := nameBar(y, time.Now())
+	draw := func(where string, t int, centre, needName bool) (string, bool) {
+		tr := tries[t]
+		file := gradBar(m.syBlock(cStatusBG)+stStatus.Render(" "+where)+tr.state+stStatus.Render(" "), barFileStops(), y)
+		mode := tr.sign + m.lampSign()
+		if tr.lang {
+			words := []string{m.hl.Name}
+			if sel != "" {
+				words = append([]string{sel}, words...)
+			}
+			mode += stStatusDim.Render(" " + strings.Join(words, "  ·  ") + " ")
+		}
+		placeWords := []string{pos}
+		if tr.nlines {
+			placeWords = append(placeWords, lines)
+		}
+		if tr.number != "" {
+			placeWords = append(placeWords, tr.number) // "build cd07dea+ …" (build.go)
+		}
+		place := stStatusDim.Render(" "+strings.Join(placeWords, "  ·  ")) + syRight
+		// The key mode's bar is flat, with no rounded ends (the owner asked, 13 Dec 2026).
+		line, ok, named := fourBars(m.width, file, name, gradBarFlat(mode, barModeStops(), y), gradBar(place, barPlaceStops(), y), centre)
+		return line, ok && (named || name == "" || !needName)
+	}
+	// 1. The name in the exact centre, shortening the rest in turn;
+	// 2. then the file's name cut short too (the build's name never is);
+	// 3. then the name just off the centre, in the room left;
+	// 4. then anything that fits, without it.
+	for t := range tries {
+		if line, ok := draw(where, t, true, true); ok {
+			return line
+		}
+	}
+	if rs := []rune(where); len(rs) > 4 {
+		for n := len(rs) - 1; n >= 4; n-- {
+			if line, ok := draw(string(rs[:n])+"…", len(tries)-1, true, true); ok {
+				return line
+			}
+		}
+	}
+	for _, needName := range []bool{true, false} {
+		for t := range tries {
+			if line, ok := draw(where, t, false, needName); ok {
+				return line
+			}
 		}
 	}
 	signs := small
 	return fit(left+short, m.width-lipgloss.Width(signs)-lipgloss.Width(syRight), stStatus) + signs + syRight
+}
+
+// The build name glows softly (the owner asked, 12 Dec 2026): its colour
+// rises from a dim accent to a slightly bright one and back, once every
+// buildGlowPeriod, redrawn every buildGlowEvery.
+const (
+	buildGlowPeriod = 4 * time.Second
+	buildGlowEvery  = 150 * time.Millisecond
+	buildGlowSteps  = 16 // colours along the way (few, so they are made once)
+)
+
+type buildGlowTick struct{}
+
+func buildGlowNext() tea.Cmd {
+	if buildName == "" {
+		return nil
+	}
+	return tea.Tick(buildGlowEvery, func(time.Time) tea.Msg { return buildGlowTick{} })
+}
+
+func buildGlowColour(now time.Time) string {
+	phase := float64(now.UnixMilli()%buildGlowPeriod.Milliseconds()) / float64(buildGlowPeriod.Milliseconds())
+	t := math.Round((1-math.Cos(2*math.Pi*phase))/2*buildGlowSteps) / buildGlowSteps
+	lo := mixHex(cStatusBG, cAccent, 0.6)
+	hi := mixHex(cAccent, "#ffffff", 0.2)
+	return mixHex(lo, hi, t)
 }
 
 func (m *Model) bottomLine() string {
@@ -367,8 +446,9 @@ func (m *Model) drawText(sb *strings.Builder) {
 	if m.showMatches && m.query != "" {
 		q, fold = m.queryRunes()
 	}
-	numFmt := fmt.Sprintf(" %%%dd ", gw-2)
-	blankGutter := strings.Repeat(" ", gw)
+	fw := m.stampFrameW() // Stamper: frames round the stamped areas (stamp_look.go)
+	numFmt := fmt.Sprintf(" %%%dd ", gw-2-fw)
+	blankGutter := strings.Repeat(" ", gw-fw)
 
 	for _, v := range m.screenRows() {
 		tw := fullTW
@@ -376,7 +456,7 @@ func (m *Model) drawText(sb *strings.Builder) {
 		if r >= len(b.Lines) {
 			sb.WriteString(sgr(cGutterLine, cBG, false, false, false))
 			sb.WriteString(blankGutter)
-			sb.WriteString(strings.Repeat(" ", max(tw, 0)))
+			sb.WriteString(strings.Repeat(" ", max(tw+2*fw, 0)))
 			sb.WriteString(ansiReset)
 			sb.WriteByte('\n')
 			continue
@@ -390,16 +470,30 @@ func (m *Model) drawText(sb *strings.Builder) {
 		if isCur && !hasSel {
 			rowBG = cCurrentLine
 		}
+		rowBG = m.glowBG(r, rowBG) // changed by another program a moment ago (reload.go)
 		// line number
 		if isCur {
 			sb.WriteString(sgr(cCurrentNum, rowBG, true, false, false))
 		} else {
 			sb.WriteString(sgr(cLineNumber, cBG, false, false, false))
 		}
+		gut := blankGutter // a wrapped line carrying on
 		if v.k == 0 {
-			sb.WriteString(fmt.Sprintf(numFmt, r+1))
-		} else {
-			sb.WriteString(blankGutter) // a wrapped line carrying on
+			gut = fmt.Sprintf(numFmt, r+1)
+		}
+		sb.WriteString(gut)
+		if fw > 0 {
+			sb.WriteString(m.stampEdgeLeft(r, rowBG)) // the left of its frame (stamp_look.go)
+		}
+		if fw > 0 && v.k == 0 {
+			if k, ok := stampMarker(line); ok {
+				m.stampBand(sb, line, k, r, tw) // a stamp's line: the top of its frame (stamp_look.go)
+				continue
+			}
+			if m.stampRole(r) == frBottom {
+				m.stampBottom(sb, r, tw, rowBG) // the blank line under an area: the frame's bottom
+				continue
+			}
 		}
 		if off := m.rowOffset(r, v.k); off > 0 { // centred, or a wrapped row: space in front of it
 			sb.WriteString(sgr(cText, rowBG, false, false, false))
@@ -484,6 +578,11 @@ func (m *Model) drawText(sb *strings.Builder) {
 				glyph = "·"
 				cl.fg = cLineNumber
 			}
+			if fw > 0 && !inSel {
+				if g, ok := m.stampGlyph(r, c, line, &cl); ok { // table lines, a title's gold (stamp_look.go)
+					glyph = g
+				}
+			}
 			if x+w <= m.left {
 				x += w
 				continue
@@ -517,6 +616,9 @@ func (m *Model) drawText(sb *strings.Builder) {
 		if used < tw {
 			sb.WriteString(sgr(cText, rowBG, false, false, false))
 			sb.WriteString(strings.Repeat(" ", tw-used))
+		}
+		if fw > 0 {
+			sb.WriteString(m.stampEdgeRight(r, rowBG)) // the right of its frame (stamp_look.go)
 		}
 		sb.WriteString(ansiReset)
 		sb.WriteByte('\n')

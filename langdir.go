@@ -48,7 +48,7 @@ var codeDirs = map[string]string{
 	"erl": "er", "hrl": "er",
 	"hs": "hs", "lhs": "hs",
 	"ml": "oc", "mli": "oc", // OCaml
-	"fs": "f#", "fsi": "f#", "fsx": "f#",
+	"fsi": "f#", "fsx": "f#", // .fs is a fragment shader (GLSL, below)
 	"scala": "sc", "sc": "sc",
 	"clj": "cl", "cljs": "cl", "cljc": "cl",
 	"lisp": "li", "lsp": "li", "el": "li", "rkt": "li", "fnl": "li", "janet": "li",
@@ -58,6 +58,7 @@ var codeDirs = map[string]string{
 	"d":  "d",
 	"gd": "gd", "gdshader": "gd", // Godot
 	"glsl": "gl", "vert": "gl", "frag": "gl", "comp": "gl", "geom": "gl", "hlsl": "gl", "wgsl": "gl", "metal": "gl",
+	"vs": "gl", "fs": "gl", "gs": "gl", "tcs": "gl", "tes": "gl", "vsh": "gl", "fsh": "gl", "gsh": "gl", "tesc": "gl", "tese": "gl",
 	"cu": "cu", "cuh": "cu",
 	"mojo":   "mj",
 	"vala":   "va",

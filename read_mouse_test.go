@@ -127,9 +127,9 @@ func TestModesUpDown(t *testing.T) {
 		t.Fatalf("Down from 10 went to %d, want 1", m.modeSel+1)
 	}
 	m.modeSel = 8
-	press(m, "down") // into the short last row
-	if m.modeSel != 9 {
-		t.Fatalf("Down from 9 went to %d, want 10", m.modeSel+1)
+	press(m, "down") // into the short last row: its last tile
+	if m.modeSel != len(modes)-1 {
+		t.Fatalf("Down from 9 went to %d, want %d", m.modeSel+1, len(modes))
 	}
 	// a small window: one line per mode, so Up and Down go one at a time
 	m.Update(tea.WindowSizeMsg{Width: 50, Height: 16})

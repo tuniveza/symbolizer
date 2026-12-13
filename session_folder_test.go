@@ -120,3 +120,35 @@ func TestSessFolderRightTwiceLeftUndo(t *testing.T) {
 		t.Fatalf("the session did not come back: %s, tabs %q", runDir, tabPaths(m2))
 	}
 }
+
+// Tapping AltGr twice opens the file manager on the session's folder, even
+// after the file manager went somewhere else.
+func TestAltGrDoubleOpensSessionFolder(t *testing.T) {
+	dir := folderDir(t)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "data"))
+	m, _ := NewModel(dir, 0)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	press(m, "alt+o")
+	m.tree.reveal(filepath.Join(dir, "one"))
+	press(m, "right")
+	press(m, "right") // "one" is now this session's folder
+	if m.folder == nil || m.folder.dir != filepath.Join(dir, "one") {
+		t.Fatalf("no session folder")
+	}
+	m.setRoot(dir) // the file manager wandered off
+	tap := func() {
+		k := tea.Key{Code: tea.KeyIsoLevel3Shift}
+		m.Update(tea.KeyPressMsg(k))
+		m.Update(tea.KeyReleaseMsg(k))
+	}
+	tap()
+	tap()
+	if !m.showTree || m.tree.root != filepath.Join(dir, "one") {
+		t.Fatalf("AltGr twice: tree %v, root %s (want %s)", m.showTree, m.tree.root, filepath.Join(dir, "one"))
+	}
+	tap()
+	tap()
+	if m.showTree {
+		t.Fatalf("AltGr twice again should close the file manager")
+	}
+}

@@ -56,6 +56,10 @@ type Buffer struct {
 	version      int
 	savedVersion int
 
+	// the lines another program changed last, glowing for a moment (reload.go)
+	glowFrom, glowTo int
+	glowAt           time.Time
+
 	// OnSplice is told when lines are added or removed, so the colour cache
 	// can shift with the text.
 	OnSplice func(row, removed, added int)
@@ -180,6 +184,7 @@ func (b *Buffer) ChangedOnDisk() bool {
 // swaps that in, so a crash or full disk never leaves half a file. It keeps
 // the file's permissions and follows symlinks. Safe to run in the background.
 func writeAtomic(path string, data []byte) (time.Time, error) {
+	asked := path
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
 		mode = info.Mode().Perm()
@@ -207,6 +212,9 @@ func writeAtomic(path string, data []byte) (time.Time, error) {
 	if err != nil {
 		os.Remove(tmp)
 		return time.Time{}, err
+	}
+	if stampedPath(asked) {
+		stampSyncSource(asked, data) // its original text file keeps the same text (stamp_sync.go)
 	}
 	info, err := os.Stat(path)
 	if err != nil {

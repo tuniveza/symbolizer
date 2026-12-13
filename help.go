@@ -291,6 +291,7 @@ var helpGroups = []helpGroup{
 		{"AltGr + D / V", "brick learns from your diary on / off (it stays on your PC) · the brains' voices on / off"},
 		{"Lines that build", "write hello in red · wait 2 seconds · write goodbye in blue at the bottom · repeat 3 times: write hi"},
 	}},
+	stampHelp, // stamp.go
 	{"Diary mode", false, []helpLine{
 		{"(chapters)", "a chapter a day; its pages in ~/.local/share/symbolizer/diary"},
 		{"Left / Right", "previous / next page (on into the chapter before or after)"},

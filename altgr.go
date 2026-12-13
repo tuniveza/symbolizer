@@ -95,10 +95,15 @@ func (m *Model) altGrRelease(k tea.Key) (tea.Cmd, bool) {
 }
 
 // altGrDouble opens the file manager and gives it the keys, or closes it.
+// When the session has a folder, the file manager opens on that folder,
+// wherever it was last.
 func (m *Model) altGrDouble() tea.Cmd {
 	if m.showTree {
 		m.closeTree()
 		return nil
+	}
+	if f := m.folder; f != nil && (m.tree == nil || m.tree.root != f.dir) {
+		m.setRoot(f.dir)
 	}
 	m.help, m.picker, m.modesOpen = false, nil, false
 	if m.themeOpen {

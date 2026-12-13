@@ -21,7 +21,17 @@ func TestReloadWhenChangedOnDisk(t *testing.T) {
 	m.buf.Cursor = Pos{3, 2} // in "four"
 	changeOnDisk(t, m.buf.Path, "one\nTWO\n2b\nthree\nfour\n")
 	m.Update(diskTick{})
-	want(t, m, "one\nTWO\n2b\nthree\nfour", Pos{4, 2}) // the cursor moved down with its line
+	want(t, m, "one\nTWO\n2b\nthree\nfour", Pos{1, 0}) // the cursor jumped to the change
+	if b := m.buf; b.glowFrom != 1 || b.glowTo != 2 || !m.glowing() {
+		t.Fatalf("glow %d–%d, glowing %v; want lines 1–2 glowing", b.glowFrom, b.glowTo, m.glowing())
+	}
+	if m.glowBG(1, cBG) == cBG || m.glowBG(3, cBG) != cBG {
+		t.Fatal("the changed lines should glow, and only they")
+	}
+	m.buf.glowAt = time.Now().Add(-glowFor) // later: the glow has faded
+	if m.glowing() || m.glowBG(1, cBG) != cBG {
+		t.Fatal("the glow did not fade")
+	}
 	if m.buf.Modified() {
 		t.Fatalf("reloaded text should count as saved")
 	}
