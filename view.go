@@ -318,27 +318,48 @@ func (m *Model) statusBar() string {
 		{short, full, true, true, ""}, {short, full, true, false, ""}, {short, full, false, false, ""}, {short, small, false, false, ""},
 	}
 	name := nameBar(y, time.Now())
+	draw := func(where string, t int, centre, needName bool) (string, bool) {
+		tr := tries[t]
+		file := gradBar(m.syBlock(cStatusBG)+stStatus.Render(" "+where)+tr.state+stStatus.Render(" "), barFileStops(), y)
+		mode := tr.sign + m.lampSign()
+		if tr.lang {
+			words := []string{m.hl.Name}
+			if sel != "" {
+				words = append([]string{sel}, words...)
+			}
+			mode += stStatusDim.Render(" " + strings.Join(words, "  ·  ") + " ")
+		}
+		placeWords := []string{pos}
+		if tr.nlines {
+			placeWords = append(placeWords, lines)
+		}
+		if tr.number != "" {
+			placeWords = append(placeWords, tr.number) // "build cd07dea+ …" (build.go)
+		}
+		place := stStatusDim.Render(" "+strings.Join(placeWords, "  ·  ")) + syRight
+		// The key mode's bar is flat, with no rounded ends (the owner asked, 13 Dec 2026).
+		line, ok, named := fourBars(m.width, file, name, gradBarFlat(mode, barModeStops(), y), gradBar(place, barPlaceStops(), y), centre)
+		return line, ok && (named || name == "" || !needName)
+	}
+	// 1. The name in the exact centre, shortening the rest in turn;
+	// 2. then the file's name cut short too (the build's name never is);
+	// 3. then the name just off the centre, in the room left;
+	// 4. then anything that fits, without it.
+	for t := range tries {
+		if line, ok := draw(where, t, true, true); ok {
+			return line
+		}
+	}
+	if rs := []rune(where); len(rs) > 4 {
+		for n := len(rs) - 1; n >= 4; n-- {
+			if line, ok := draw(string(rs[:n])+"…", len(tries)-1, true, true); ok {
+				return line
+			}
+		}
+	}
 	for _, needName := range []bool{true, false} {
-		for _, t := range tries {
-			file := gradBar(left+t.state+stStatus.Render(" "), barFileStops(), y)
-			mode := t.sign + m.lampSign()
-			if t.lang {
-				words := []string{m.hl.Name}
-				if sel != "" {
-					words = append([]string{sel}, words...)
-				}
-				mode += stStatusDim.Render(" " + strings.Join(words, "  ·  ") + " ")
-			}
-			placeWords := []string{pos}
-			if t.nlines {
-				placeWords = append(placeWords, lines)
-			}
-			if t.number != "" {
-				placeWords = append(placeWords, t.number) // "build cd07dea+ …" (build.go)
-			}
-			place := stStatusDim.Render(" "+strings.Join(placeWords, "  ·  ")) + syRight
-			line, ok, named := fourBars(m.width, file, name, gradBar(mode, barModeStops(), y), gradBar(place, barPlaceStops(), y))
-			if ok && (named || !needName || name == "") {
+		for t := range tries {
+			if line, ok := draw(where, t, false, needName); ok {
 				return line
 			}
 		}

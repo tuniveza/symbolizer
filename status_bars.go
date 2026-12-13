@@ -98,6 +98,22 @@ func gradBar(content string, stops []string, y int) string {
 	return fg(at(0)) + capL + "\x1b[0m" + inner + "\x1b[0m" + fg(at(w-1)) + capR + "\x1b[0m"
 }
 
+// gradBarFlat is gradBar with square, flat ends: just the content, its
+// colour running along stops.
+func gradBarFlat(content string, stops []string, y int) string {
+	w := lipgloss.Width(content)
+	keys := map[string]string{}
+	r, g, b := rgb(cStatusBG)
+	keys[fmt.Sprintf("48;2;%d;%d;%d", r, g, b)] = cStatusBG
+	return repaint(content, keys, func(_ string, x int) string {
+		t := 0.0
+		if w > 1 {
+			t = float64(x) / float64(w-1)
+		}
+		return stopAt(stops, t).add(2.5 * grain(x, y)).sgr()
+	}) + "\x1b[0m"
+}
+
 // nameBar is the build's name in its bar: ·◈·Name·◈·, glowing in a light
 // tint of the build's own colour.
 func nameBar(y int, now time.Time) string {
@@ -120,9 +136,9 @@ func nameGlowColour(now time.Time) string {
 
 // fourBars lays the bars on one line of the given width: file at the left,
 // mode and place at the right (one cell apart), the name in the exact
-// centre, or else the middle of the room left, or else not at all. ok is
+// centre, or else (unless exact) the middle of the room left, or else not at all. ok is
 // false when the sides do not fit; named says whether the name is there.
-func fourBars(width int, file, name, mode, place string) (line string, ok, named bool) {
+func fourBars(width int, file, name, mode, place string, exact bool) (line string, ok, named bool) {
 	w1, w2, w3, w4 := lipgloss.Width(file), lipgloss.Width(name), lipgloss.Width(mode), lipgloss.Width(place)
 	right := mode + " " + place
 	wr := w3 + 1 + w4
@@ -133,7 +149,7 @@ func fourBars(width int, file, name, mode, place string) (line string, ok, named
 	gap := func(n int) string { return strings.Repeat(" ", n) }
 	if w2 > 0 {
 		at := (width - w2) / 2
-		if at < w1+1 || at+w2 > width-wr-1 {
+		if (at < w1+1 || at+w2 > width-wr-1) && !exact {
 			at = w1 + (free-w2)/2
 		}
 		if at >= w1+1 && at+w2 <= width-wr-1 {

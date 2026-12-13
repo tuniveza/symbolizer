@@ -14,7 +14,7 @@ func TestFourBars(t *testing.T) {
 	defer func() { buildName = old }()
 	buildName = "Amber Fox"
 	m := newTest(t, "hello")
-	for _, w := range []int{160, 200} {
+	for _, w := range []int{83, 100, 160, 200} { // the name always in the exact centre
 		m.width = w
 		bar := m.statusBar()
 		if got := lipgloss.Width(bar); got != w {
@@ -27,12 +27,8 @@ func TestFourBars(t *testing.T) {
 			t.Fatalf("width %d: no name in %q", w, plain)
 		}
 		before := len([]rune(plain[:i]))
-		if d := 2*before + len([]rune(name)) + 2 - w; d < -1 || d > 1 { // +2: the bar's two ends
+		if d := 2*(before-1) + len([]rune(name)) + 2 - w; d < -1 || d > 1 { // the bar starts one cell before the name (its end); +2: its two ends
 			t.Fatalf("width %d: name bar not centred (starts at %d): %q", w, before-1, plain)
-		}
-		// four bars: four left ends
-		if n := strings.Count(plain, ""); nerdIcons && n < 4 {
-			t.Fatalf("width %d: %d bar ends, want 4 bars: %q", w, n, plain)
 		}
 		if !strings.Contains(plain, "Ln 1, Col 1") {
 			t.Fatalf("width %d: the cursor's place is missing: %q", w, plain)
