@@ -94,7 +94,8 @@ A chapter a day, in plain-text pages.\
 
 **✐ Draw**\
 Draw with the terminal.\
-Its tools: pen, fineliner, pencil, marker, highlighter, glitter pen, brush.\
+It has a pen, a fineliner, a pencil and a marker.\
+It also has a highlighter, a glitter pen and a brush.\
 Draw on a blank drawing, or as a layer over a note.
 
 **▦ Manager**\
