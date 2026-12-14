@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
 )
 
 // stampTest is Stamper mode on a .stamped file holding text, with its own
@@ -319,5 +320,37 @@ func TestStampBar(t *testing.T) {
 	}
 	if !strings.Contains(screenOf(m), "Alt+") && !strings.Contains(screenOf(m), "Ctrl+T") {
 		t.Fatal("the toolbar should be on screen in Stamper")
+	}
+}
+
+// The table editor shows the table in the middle of the screen, across and
+// down, and a click still lands on the cell under it.
+func TestStampTableCentred(t *testing.T) {
+	m, _ := stampTest(t, "")
+	press(m, "alt+3")
+	rows := m.stampTableRows(30)
+	top, at := -1, 0
+	for i, r := range rows {
+		if s := ansi.Strip(r); strings.Contains(s, "╭") {
+			top, at = i, strings.Index(s, "╭")
+			right := len([]rune(s)) - len([]rune(strings.TrimRight(s, " ")))
+			left := runewidth.StringWidth(s[:at])
+			if d := left - right; d < -3 || d > 3 {
+				t.Fatalf("not centred across: %d left, %d right: %q", left, right, s)
+			}
+		}
+	}
+	if top < 8 {
+		t.Fatalf("a short table should sit down in the middle, its top is row %d", top)
+	}
+	var hit stampHit
+	for _, h := range m.stamp.tbl.hits {
+		if h.r == 1 && h.c == 2 {
+			hit = h
+		}
+	}
+	m.stampTablePress(tea.Mouse{X: hit.x0 + 1, Y: hit.y, Button: tea.MouseLeft})
+	if tb := m.stamp.tbl; tb.r != 1 || tb.c != 2 {
+		t.Fatalf("a click on row 1, column 2 chose %d, %d", tb.r, tb.c)
 	}
 }

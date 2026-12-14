@@ -184,6 +184,7 @@ type Model struct {
 	padView           *padViewer           // design mode: the notepad open over the board (design_notepad.go)
 	codex             *codexState          // Codex mode: the library, the open codex (codex.go)
 	stamp             *stampState          // Stamper mode: the stamps, the table editor (stamp.go)
+	tidy              tableTidy            // the text table the cursor was in, lined up when it leaves (table_text.go)
 	draw              *drawState           // Draw mode: the start screen, the drawing or note open (draw.go)
 	house             *houseFile           // design mode: the rooms and floors (design_rooms.go)
 	rooms             map[int]*designState // the rooms been in or made this time, by ID (the one you are in is design)
@@ -348,6 +349,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return m, nil
 	}
 	defer func() {
+		m.tableTidyCheck()                 // a text table the cursor just left is lined up (table_text.go)
 		m.stampTwinIn()                    // in Stamper a text file on screen, however it got there, is its .stamped twin (stamp_sync.go)
 		m.soundCmd()                       // the chiptune on the board, when it is on (design_music.go)
 		if c := m.windowsCmd(); c != nil { // the people in the windows walk on (design_town.go)

@@ -28,7 +28,56 @@ import (
 
 type stampGrid struct {
 	cells [][]string
-	head  bool // the first row is a header
+	head  bool   // the first row is a header
+	align []int8 // per column, from the line of dashes: 0 as typed (left), 1 :--, 2 :--:, 3 --:
+}
+
+// dashAlign is how a cell of the line of dashes says its column sits.
+func dashAlign(c string) int8 {
+	l, r := strings.HasPrefix(c, ":"), strings.HasSuffix(c, ":") && len(c) > 1
+	switch {
+	case l && r:
+		return 2
+	case r:
+		return 3
+	case l:
+		return 1
+	}
+	return 0
+}
+
+// alignOf is column c's alignment (0 when the columns changed since).
+func (g stampGrid) alignOf(c int) int8 {
+	if len(g.align) != g.cols() || c >= len(g.align) {
+		return 0
+	}
+	return g.align[c]
+}
+
+// dashes is the line of dashes' cell for column c, w wide plus its two spaces.
+func (g stampGrid) dashes(c, w int) string {
+	switch g.alignOf(c) {
+	case 1:
+		return ":" + strings.Repeat("-", w+1)
+	case 2:
+		return ":" + strings.Repeat("-", w) + ":"
+	case 3:
+		return strings.Repeat("-", w+1) + ":"
+	}
+	return strings.Repeat("-", w+2)
+}
+
+// padAlign is s made w wide: on the left, in the middle (the spare space
+// split evenly, the odd one on the right) or on the right.
+func padAlign(s string, w int, a int8) string {
+	n := max(w-runewidth.StringWidth(s), 0)
+	switch a {
+	case 2:
+		return strings.Repeat(" ", n/2) + s + strings.Repeat(" ", n-n/2)
+	case 3:
+		return strings.Repeat(" ", n) + s
+	}
+	return s + strings.Repeat(" ", n)
 }
 
 var stampPicRe = regexp.MustCompile(`!\[([^\]]*)\]\(([^)]*)\)`)
@@ -88,6 +137,9 @@ func parseStampGrid(lines []string) stampGrid {
 		cells := splitPipes(l)
 		if i == 1 && len(g.cells) == 1 && dashCells(cells) {
 			g.head = true
+			for _, c := range cells {
+				g.align = append(g.align, dashAlign(c))
+			}
 			continue
 		}
 		g.cells = append(g.cells, cells)
@@ -110,6 +162,9 @@ func (g *stampGrid) even() {
 			r = append(r, "")
 		}
 		g.cells[i] = r
+	}
+	for len(g.align) > 0 && len(g.align) < n {
+		g.align = append(g.align, 0)
 	}
 }
 
@@ -138,7 +193,7 @@ func (g stampGrid) text() []string {
 		var sb strings.Builder
 		sb.WriteString("|")
 		for c, s := range cells {
-			sb.WriteString(" " + padCell(esc(s), w[c]) + " |")
+			sb.WriteString(" " + padAlign(esc(s), w[c], g.alignOf(c)) + " |")
 		}
 		return sb.String()
 	}
@@ -149,7 +204,7 @@ func (g stampGrid) text() []string {
 			var sb strings.Builder
 			sb.WriteString("|")
 			for c := range w {
-				sb.WriteString(strings.Repeat("-", w[c]+2) + "|")
+				sb.WriteString(g.dashes(c, w[c]) + "|")
 			}
 			out = append(out, sb.String())
 		}
@@ -177,7 +232,7 @@ func (g stampGrid) boxed() []string {
 		var sb strings.Builder
 		sb.WriteString("│")
 		for c, s := range r {
-			sb.WriteString(" " + padCell(cellShow(s), w[c]) + " │")
+			sb.WriteString(" " + padAlign(cellShow(s), w[c], g.alignOf(c)) + " │")
 		}
 		out = append(out, sb.String())
 		if i == 0 && g.head && len(g.cells) > 1 {
@@ -278,6 +333,9 @@ func (m *Model) tblWrite(g stampGrid, kind string) {
 
 func (m *Model) stampTableClose() {
 	t := m.stamp.tbl
+	if from, to := m.tblLines(); to > from {
+		m.lineUpTable(from, to) // back in the text, lined up (table_text.go)
+	}
 	m.stamp.tbl = nil
 	m.buf.Cursor = m.buf.Clamp(Pos{t.marker + 1, 0})
 	m.ensureVisible()
@@ -619,10 +677,17 @@ func (m *Model) stampTableRows(h int) []string {
 	for c := range ws {
 		ws[c] = min(ws[c], max(maxW, 12))
 	}
+	// the table sits in the middle of the screen, across and down
+	total := 3 + g.cols() - 1
+	for c := range ws {
+		total += ws[c] + 2
+	}
+	off := max((w-total)/2, 0)
+	lead := sgr(cText, cBG, false, false, false) + strings.Repeat(" ", off)
 	rule := func(l, h, mid, r string) string {
 		var sb strings.Builder
-		sb.WriteString(sgr(line, cBG, false, false, false) + " " + l)
-		used := 2
+		sb.WriteString(lead + sgr(line, cBG, false, false, false) + " " + l)
+		used := off + 2
 		for c := range ws {
 			if c > 0 {
 				sb.WriteString(mid)
@@ -640,8 +705,8 @@ func (m *Model) stampTableRows(h int) []string {
 	gridRow = append(gridRow, -1)
 	for i, r := range g.cells {
 		var sb strings.Builder
-		sb.WriteString(sgr(line, cBG, false, false, false) + " │")
-		x := 2
+		sb.WriteString(lead + sgr(line, cBG, false, false, false) + " │")
+		x := off + 2
 		for c, s := range r {
 			shown := []rune(cellShow(s))
 			chosen := i == t.r && c == t.c
@@ -701,8 +766,16 @@ func (m *Model) stampTableRows(h int) []string {
 	t.top = min(max(t.top, 0), max(len(grid)-body, 0))
 	hits := t.hits
 	t.hits = nil
+	down := 0 // a short table: blank lines above it, so it sits in the middle
+	if len(grid) < body {
+		down = (body - len(grid)) / 2
+	}
 	for i := 0; i < body; i++ {
-		gi := t.top + i
+		gi := t.top + i - down
+		if gi < 0 {
+			out = append(out, pad("", 0))
+			continue
+		}
 		if gi >= len(grid) {
 			out = append(out, pad("", 0))
 			continue

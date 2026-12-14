@@ -35,6 +35,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -276,8 +277,105 @@ func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 		return m.stampRest(), true
 	case "alt+shift+c":
 		return m.stampToCodex(), true
+	case "tab", "shift+tab":
+		if m.stampFileOK() {
+			return m.stampStep(name == "tab"), true
+		}
 	}
 	return nil, false
+}
+
+// stampElem is one element of the page: a stamped area (its stamp line and
+// the lines it holds) or a paragraph not stamped yet.
+type stampElem struct {
+	from, to int // its lines, to not included
+	at       int // where Tab puts the cursor: its first line of words
+	kind     int // -1: not stamped
+}
+
+func stampElems(lines [][]rune) []stampElem {
+	var out []stampElem
+	taken := make([]bool, len(lines))
+	for _, a := range stampAreas(lines) {
+		from, to := a.own(lines)
+		at := a.marker
+		if to > from {
+			at = from
+		}
+		end := max(to, a.marker+1)
+		for r := a.marker; r < end; r++ {
+			taken[r] = true
+		}
+		out = append(out, stampElem{a.marker, end, at, a.kind})
+	}
+	for r := 0; r < len(lines); r++ {
+		if taken[r] || blankLine(lines[r]) {
+			continue
+		}
+		e := stampElem{from: r, at: r, kind: -1}
+		for r < len(lines) && !taken[r] && !blankLine(lines[r]) {
+			r++
+		}
+		e.to = r
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].from < out[j].from })
+	return out
+}
+
+// stampStep is Tab / Shift+Tab in Stamper: the cursor goes to the start of
+// the next / previous element (the owner asked, 14 Dec 2026), round at the ends.
+func (m *Model) stampStep(next bool) tea.Cmd {
+	b := m.buf
+	els := stampElems(b.Lines)
+	if len(els) == 0 {
+		m.say("Nothing on the page yet to go to.")
+		return nil
+	}
+	r := b.Cursor.Row
+	in := -1 // the element the cursor is in
+	for i, e := range els {
+		if r >= e.from && r < e.to {
+			in = i
+		}
+	}
+	go_ := -1
+	if next {
+		for i, e := range els {
+			if e.from > r && i != in {
+				go_ = i
+				break
+			}
+		}
+		if go_ < 0 {
+			go_ = 0
+		}
+	} else {
+		start := r
+		if in >= 0 {
+			start = els[in].from
+		}
+		for i := len(els) - 1; i >= 0; i-- {
+			if els[i].from < start {
+				go_ = i
+				break
+			}
+		}
+		if go_ < 0 {
+			go_ = len(els) - 1
+		}
+	}
+	e := els[go_]
+	b.ClearSelect()
+	b.Cursor, b.WantCol = Pos{e.at, 0}, -1
+	m.ensureVisible()
+	what := "not stamped"
+	if e.kind >= 0 {
+		k := stampKinds[e.kind]
+		what = k.sym + " " + k.name
+	}
+	m.say(fmt.Sprintf("%s · %d of %d · Tab next, Shift+Tab back", what, go_+1, len(els)))
+	return nil
 }
 
 // stampTarget: the area the cursor is in (-1: none), and the first line of
@@ -621,7 +719,7 @@ func (m *Model) stampToCodex() tea.Cmd {
 					rows = append(rows, string(lines[r]))
 				}
 				g := parseStampGrid(rows)
-				add(&codexEl{Kind: ceText, Slot: 1, Text: keepSpaces(strings.Join(g.boxed(), "\n")), Align: 1, VAlign: 1})
+				add(&codexEl{Kind: ceText, Slot: 1, Text: keepSpaces(strings.Join(g.boxed(), "\n")), Align: 0, VAlign: 1}) // the table in the middle of the page (the user asked, 13 Dec 2026)
 				for _, pic := range g.pictures() {
 					src := pic
 					if !filepath.IsAbs(src) {
@@ -699,10 +797,12 @@ var stampHelp = helpGroup{"Stamper mode", false, []helpLine{
 	{"Text files", "a .txt, .text or .md file is stamped in a copy ending in .stamped; the original never gets stamps and keeps the same text. Leaving Stamper brings the original back"},
 	{"Alt + 1 … 5", "stamp what the cursor is on (its paragraph, or the highlighted lines): 1 ◆ title · 2 ¶ text block · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer. On a stamp: change it"},
 	{"Alt + 0", "take the stamp off (the words stay)"},
+	{"Tab / Shift + Tab", "go to the next / previous element: each stamped area, and each paragraph not stamped yet"},
 	{"Ctrl + T", "the stamp menu: every choice, one key each"},
 	{"Alt + Shift + A", "stamp the rest: each page's first paragraph a title, every other paragraph a text block, an empty footer on a last page without one. Tables and diagrams are only stamped by hand"},
 	{"Alt + Shift + C", "make the codex: one codex page per stamped page (title at the top, blocks in the middle, footer at the bottom). Again: updates the same codex"},
 	{"Pages", "a page starts with a title and ends with a footer; the footer may be empty"},
 	{"Alt + 3 on a table", "the table editor: arrows move · type to write · Enter write / done · Tab next cell · Alt + arrows add a row or column · Alt + Shift + arrows move it · Alt + D delete the row · Alt + Shift + D delete the column · Ctrl + D copy the row · Alt + H header row · Alt + I a picture · Alt + S a symbol · Ctrl + Z undo · Esc back to the text"},
+	{"Tables", "a table's rows share one left edge, centred as a block; when the cursor leaves a table its columns are lined up (Ctrl + Z puts it back)"},
 	{"Diagrams", "stamp them by hand for now; they will come from Draw mode"},
 }}
