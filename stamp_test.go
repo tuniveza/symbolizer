@@ -224,6 +224,10 @@ func TestStampTableEditor(t *testing.T) {
 func TestStampToCodex(t *testing.T) {
 	m, path := stampTest(t, "◆ title\nThe Sea\n\n¶ text\nWaves come\nand go.\n\n╬ table\n| Fish | Count |\n|---|---|\n| Cod | 3 |\n\n▁ footer\nthe end\n\n◆ title\nTwo\n\n▁ footer\n")
 	press(m, "alt+shift+c")
+	if m.picker == nil || !strings.Contains(ansi.Strip(m.picker.items[0].label), "a new codex") {
+		t.Fatal("Alt+Shift+C should ask which codex, a new one first")
+	}
+	press(m, "enter")
 	id := loadSettings()[stampCodexKey(path)]
 	cf, err := loadCodex(id)
 	if err != nil {
@@ -249,6 +253,10 @@ func TestStampToCodex(t *testing.T) {
 	m.buf.Cursor = Pos{1, 0}
 	m.buf.Insert("Big ", "")
 	press(m, "alt+shift+c")
+	if !strings.Contains(ansi.Strip(m.picker.items[0].label), "used last time") {
+		t.Fatalf("the codex used last should be first: %q", ansi.Strip(m.picker.items[0].label))
+	}
+	press(m, "enter")
 	if id2 := loadSettings()[stampCodexKey(path)]; id2 != id {
 		t.Fatalf("again should update the same codex: %s %s", id, id2)
 	}
@@ -352,5 +360,48 @@ func TestStampTableCentred(t *testing.T) {
 	m.stampTablePress(tea.Mouse{X: hit.x0 + 1, Y: hit.y, Button: tea.MouseLeft})
 	if tb := m.stamp.tbl; tb.r != 1 || tb.c != 2 {
 		t.Fatalf("a click on row 1, column 2 chose %d, %d", tb.r, tb.c)
+	}
+}
+
+// Pages go in a codex of choice: its own pages stay, and doing it again
+// replaces only this file's pages, where they were.
+func TestStampIntoChosenCodex(t *testing.T) {
+	m, path := stampTest(t, "◆ title\nOne\n\n▁ footer\n")
+	id, cf, err := createCodex("My Book")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cf.Pages = []*codexPage{{Layout: 1}, {Layout: 1}}
+	saveCodex(id, cf)
+	pick := func() {
+		press(m, "alt+shift+c")
+		if m.picker == nil {
+			t.Fatalf("no list: %s", m.msg)
+		}
+		for i, it := range m.picker.items {
+			if strings.Contains(ansi.Strip(it.label), "My Book") {
+				m.picker.sel = i
+			}
+		}
+		press(m, "enter")
+	}
+	pick()
+	cf, _ = loadCodex(id)
+	if cf.Title != "My Book" || len(cf.Pages) != 3 || cf.Pages[2].From == "" || len(codexList()) != 1 {
+		t.Fatalf("%q %d pages, %d codexes: %s", cf.Title, len(cf.Pages), len(codexList()), m.msg)
+	}
+	if !strings.Contains(m.msg, "page 3 of 3") {
+		t.Fatalf("message %q", m.msg)
+	}
+	cf.Pages = append(cf.Pages, &codexPage{Layout: 1, Turn: 7}) // a page added after
+	saveCodex(id, cf)
+	m.buf.Change(Pos{0, 0}, m.endOfFile(), "◆ title\nBig One\n\n▁ footer\n\n◆ title\nTwo\n\n▁ footer\n", "")
+	pick()
+	cf, _ = loadCodex(id)
+	if len(cf.Pages) != 5 || cf.Pages[4].Turn != 7 || cf.Pages[2].From == "" || cf.Pages[3].From == "" || cf.Title != "My Book" {
+		t.Fatalf("%d pages: %+v %s", len(cf.Pages), cf.Pages, m.msg)
+	}
+	if loadSettings()[stampCodexKey(path)] != id {
+		t.Fatal("the choice should be remembered")
 	}
 }

@@ -236,7 +236,7 @@ func (m *Model) stampNotHere() {
 
 // ---- keys ----------------------------------------------------------------------------
 
-const stampMenuWords = "Stamp:  1 ◆ title · 2 ¶ text · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer · 0 unstamp · A stamp the rest · C make the codex · Esc nothing"
+const stampMenuWords = "Stamp:  1 ◆ title · 2 ¶ text · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer · 0 unstamp · A stamp the rest · C codex pages · Esc nothing"
 
 func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 	s := m.sp()
@@ -657,7 +657,10 @@ func stampCodexKey(path string) string {
 	return "stamped-codex " + strings.ReplaceAll(path, "=", "%3D")
 }
 
-// stampToCodex: Alt+Shift+C, or C in the menu.
+// stampToCodex: Alt+Shift+C, or C in the menu. It asks which codex the
+// pages go in (the owner asked, 14 Dec 2026: "ask to be a page in a codex of
+// choice"): a new one, or any codex there is. The one used last for this
+// file is first.
 func (m *Model) stampToCodex() tea.Cmd {
 	if !m.stampFileOK() {
 		m.stampNotHere()
@@ -671,30 +674,122 @@ func (m *Model) stampToCodex() tea.Cmd {
 		return nil
 	}
 	m.saveNow()
-	lines := m.buf.Lines
-	tf, tt := pages[0].areas[0].own(lines)
-	title := stampWords(lines, tf, tt)
-	title = strings.ReplaceAll(title, "\n\n", " ")
-	key := stampCodexKey(m.buf.Path)
-	id := loadSettings()[key]
-	var cf *codexFile
-	if id != "" {
-		if old, err := loadCodex(id); err == nil {
-			cf = old
-		}
+	title := stampCodexTitle(m.buf.Lines, pages)
+	last := loadSettings()[stampCodexKey(m.buf.Path)]
+	n := plural(len(pages), "page")
+	p := &picker{
+		title: "Which codex should these pages go in?",
+		note:  n + " from " + filepath.Base(m.buf.Path) + ". A codex keeps its other pages; doing it again replaces only the pages this file put there.",
+		keys:  "Up / Down chooses.  Enter puts the pages there.  Esc: nothing.",
 	}
-	again := cf != nil
-	if cf == nil {
+	put := func(id string) func(m *Model) tea.Cmd {
+		return func(m *Model) tea.Cmd { return m.stampPutInCodex(id) }
+	}
+	newItem := pickItem{
+		label: stHelpKey.Render("+ ") + stHelpText.Render("a new codex: “"+title+"”"),
+		open:  put(""),
+	}
+	var rest []pickItem
+	var lastItem *pickItem
+	for _, e := range codexList() {
+		label := stHelpKey.Render("◇ ") + stHelpText.Render("“"+e.title+"”") + stHelpNew.Render("  ·  "+plural(e.pages, "page")+"  ·  changed "+when(e.at))
+		it := pickItem{label: label, open: put(e.id)}
+		if e.id == last {
+			it.label += stModified.Background(hex(cBG)).Render("  ·  used last time")
+			lastItem = &it
+			continue
+		}
+		rest = append(rest, it)
+	}
+	if lastItem != nil {
+		p.items = append(p.items, *lastItem)
+	}
+	p.items = append(p.items, newItem)
+	p.items = append(p.items, rest...)
+	m.picker = p
+	return nil
+}
+
+// stampCodexTitle is the first title's words: a new codex's name.
+func stampCodexTitle(lines [][]rune, pages []stampPage) string {
+	tf, tt := pages[0].areas[0].own(lines)
+	return strings.ReplaceAll(stampWords(lines, tf, tt), "\n\n", " ")
+}
+
+// stampPutInCodex makes the stamped pages and puts them in codex id ("": a
+// new codex). Pages this file put there before are replaced, where they
+// were; the codex's other pages stay as they are.
+func (m *Model) stampPutInCodex(id string) tea.Cmd {
+	pages, problem, at := stampPages(m.buf.Lines)
+	if problem != "" {
+		m.buf.Cursor = m.buf.Clamp(Pos{at, 0})
+		m.ensureVisible()
+		m.sayErr(problem)
+		return nil
+	}
+	m.saveNow()
+	lines := m.buf.Lines
+	title := stampCodexTitle(lines, pages)
+	key := stampCodexKey(m.buf.Path)
+	from := m.buf.Path
+	if abs, err := filepath.Abs(from); err == nil {
+		from = abs
+	}
+	var cf *codexFile
+	fresh := id == "" // a new codex: it takes the first title's name
+	if id != "" {
+		old, err := loadCodex(id)
+		if err != nil {
+			m.sayErr("Could not open that codex: " + err.Error())
+			return nil
+		}
+		cf = old
+	} else {
 		id = newCodexID()
 		cf = newCodexFile(title)
 		cf.Room = -1 // like one made in Codex mode: it gets its own room on Design
+		cf.Pages = nil
 	}
-	cf.Title = title
-	cf.Pages = nil
+	// where this file's pages were: replaced there. A codex this file made
+	// before pages were marked is all its own.
+	mine := func(p *codexPage) bool { return p.From == from }
+	marked := false
+	for _, p := range cf.Pages {
+		marked = marked || p.From != ""
+	}
+	if !marked && loadSettings()[key] == id {
+		mine = func(*codexPage) bool { return true }
+	}
+	all := len(cf.Pages) > 0
+	for _, p := range cf.Pages {
+		all = all && mine(p)
+	}
+	if all {
+		fresh = true // every page is this file's: the codex takes its title too
+	}
+	at = -1
+	var kept []*codexPage
+	for _, p := range cf.Pages {
+		if mine(p) {
+			if at < 0 {
+				at = len(kept)
+			}
+			continue
+		}
+		kept = append(kept, p)
+	}
+	again := at >= 0
+	if at < 0 {
+		at = len(kept)
+	}
+	if fresh {
+		cf.Title = title
+	}
 	missing := 0
 	dir := filepath.Dir(m.buf.Path)
+	var made []*codexPage
 	for _, pg := range pages {
-		p := &codexPage{Layout: stampLayout}
+		p := &codexPage{Layout: stampLayout, From: from}
 		add := func(e *codexEl) {
 			e.ID = cf.NextID
 			cf.NextID++
@@ -738,18 +833,29 @@ func (m *Model) stampToCodex() tea.Cmd {
 				}
 			}
 		}
-		cf.Pages = append(cf.Pages, p)
+		made = append(made, p)
 	}
+	cf.Pages = append(append(append([]*codexPage{}, kept[:at]...), made...), kept[at:]...)
 	if err := saveCodex(id, cf); err != nil {
 		m.sayErr("Could not make the codex: " + err.Error())
 		return nil
 	}
 	saveSetting(key, id)
-	did := "Made"
-	if again {
+	did := "Put"
+	switch {
+	case fresh && !again:
+		did = "Made the codex “" + cf.Title + "”:"
+	case again:
 		did = "Updated"
 	}
-	msg := fmt.Sprintf("%s the codex “%s”: %s. Alt+M, then Codex, opens it.", did, title, plural(len(cf.Pages), "page"))
+	where := fmt.Sprintf("pages %d–%d of %d", at+1, at+len(made), len(cf.Pages))
+	if len(made) == 1 {
+		where = fmt.Sprintf("page %d of %d", at+1, len(cf.Pages))
+	}
+	msg := fmt.Sprintf("%s %s in “%s” (%s). Alt+M, then Codex, opens it.", did, plural(len(made), "page"), cf.Title, where)
+	if strings.HasPrefix(did, "Made") {
+		msg = fmt.Sprintf("%s %s. Alt+M, then Codex, opens it.", did, plural(len(made), "page"))
+	}
 	if missing > 0 {
 		msg += " " + plural(missing, "picture") + " could not be found, so they were left out."
 	}
@@ -800,7 +906,7 @@ var stampHelp = helpGroup{"Stamper mode", false, []helpLine{
 	{"Tab / Shift + Tab", "go to the next / previous element: each stamped area, and each paragraph not stamped yet"},
 	{"Ctrl + T", "the stamp menu: every choice, one key each"},
 	{"Alt + Shift + A", "stamp the rest: each page's first paragraph a title, every other paragraph a text block, an empty footer on a last page without one. Tables and diagrams are only stamped by hand"},
-	{"Alt + Shift + C", "make the codex: one codex page per stamped page (title at the top, blocks in the middle, footer at the bottom). Again: updates the same codex"},
+	{"Alt + Shift + C", "make codex pages: one per stamped page (title at the top, blocks in the middle, footer at the bottom). It asks which codex they go in: a new one or any you have, the last one used first. Again: replaces only the pages this file put there"},
 	{"Pages", "a page starts with a title and ends with a footer; the footer may be empty"},
 	{"Alt + 3 on a table", "the table editor: arrows move · type to write · Enter write / done · Tab next cell · Alt + arrows add a row or column · Alt + Shift + arrows move it · Alt + D delete the row · Alt + Shift + D delete the column · Ctrl + D copy the row · Alt + H header row · Alt + I a picture · Alt + S a symbol · Ctrl + Z undo · Esc back to the text"},
 	{"Tables", "a table's rows share one left edge, centred as a block; when the cursor leaves a table its columns are lined up (Ctrl + Z puts it back)"},
