@@ -127,3 +127,30 @@ func TestStampTableEditorLinesUp(t *testing.T) {
 		t.Fatalf("got\n%s", got)
 	}
 }
+
+// The last area in the file still gets the bottom of its frame, on the row
+// past the end (a table there used to stay open).
+func TestStampLastAreaClosed(t *testing.T) {
+	m, _ := stampTest(t, "╬ table\n| a | b |\n|---|---|\n| c | d |")
+	if s := screenOf(m); !strings.Contains(s, "╰───┴───╯") {
+		t.Fatalf("no bottom under the last table:\n%s", s)
+	}
+	m, _ = stampTest(t, "◆ title\nSea\n")
+	if s := screenOf(m); !strings.Contains(s, "╚═") {
+		t.Fatalf("no bottom under the last title:\n%s", s)
+	}
+}
+
+// An empty area: the blank line under its stamp is inside the frame, where
+// the words go, not its bottom edge.
+func TestStampEmptyAreaInside(t *testing.T) {
+	m, _ := stampTest(t, "◆ title\nSea\n\n¶ text\n\n")
+	m.buf.Cursor = Pos{4, 0}
+	rows := strings.Split(screenOf(m), "\n")
+	if r := rows[textTop+4]; !strings.Contains(r, "│") || strings.Contains(r, "╰") {
+		t.Fatalf("line 5 should be inside the frame: %q", r)
+	}
+	if r := rows[textTop+5]; !strings.Contains(r, "╰") {
+		t.Fatalf("the frame should close under line 5: %q", r)
+	}
+}

@@ -51,9 +51,9 @@ var stampEdges = []stampEdge{
 // stampFrames works out each line's place in its frame.
 func stampFrames(s *stampState, lines [][]rune, areas []stampArea) {
 	n := len(lines)
-	s.roles = make([]int8, n)
-	s.trole = make([]int8, n)
-	s.tab = make([]int, n)
+	s.roles = make([]int8, n+1) // row n: past the end of the file
+	s.trole = make([]int8, n+1)
+	s.tab = make([]int, n+1)
 	for _, a := range areas {
 		from, to := a.own(lines)
 		s.roles[a.marker] = frTop
@@ -66,15 +66,23 @@ func stampFrames(s *stampState, lines [][]rune, areas []stampArea) {
 			s.kinds[r] = int8(a.kind)
 		}
 		closing := max(to, a.marker+1)
-		if closing < a.end && closing < n && blankLine(lines[closing]) {
+		if to <= from && a.kind != skFooter && closing < n && blankLine(lines[closing]) &&
+			(closing+1 == n || closing+1 < a.end && blankLine(lines[closing+1])) {
+			// an empty area: the blank line under its stamp is its inside, where
+			// the words go, and the frame closes on the line after
+			s.roles[closing] = frSide
+			s.kinds[closing] = int8(a.kind)
+			closing++
+		}
+		if closing < a.end && closing < n && blankLine(lines[closing]) || closing == n {
+			// the blank line under it is the frame's bottom; the last area in the
+			// file closes on the row past the end, so its frame is never left open
 			s.roles[closing] = frBottom
 			s.kinds[closing] = int8(a.kind)
 		}
 		if a.kind == skTable && to > from {
 			s.tab[a.marker] = from
-			if closing < n {
-				s.tab[closing] = from
-			}
+			s.tab[closing] = from
 			head := to-from > 1 && dashCells(splitPipes(string(lines[from+1])))
 			for r := from; r < to; r++ {
 				s.tab[r] = from

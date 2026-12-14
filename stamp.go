@@ -168,12 +168,12 @@ func (m *Model) sp() *stampState {
 // stampLook brings kinds, marks and pages up to date with the text.
 func (m *Model) stampLook() *stampState {
 	s := m.sp()
-	if s.v == m.buf.Version() && len(s.kinds) == len(m.buf.Lines) {
+	if s.v == m.buf.Version() && len(s.kinds) == len(m.buf.Lines)+1 {
 		return s
 	}
 	lines := m.buf.Lines
 	s.v = m.buf.Version()
-	s.kinds = make([]int8, len(lines))
+	s.kinds = make([]int8, len(lines)+1) // one more: the row past the end, where the last area's frame closes (stamp_look.go)
 	s.marks = make([]bool, len(lines))
 	s.pages = make([]int, len(lines))
 	for i := range s.kinds {

@@ -450,9 +450,17 @@ func (m *Model) drawText(sb *strings.Builder) {
 	numFmt := fmt.Sprintf(" %%%dd ", gw-2-fw)
 	blankGutter := strings.Repeat(" ", gw-fw)
 
+	pastEnd := false
 	for _, v := range m.screenRows() {
 		tw := fullTW
 		r := v.r
+		if r >= len(b.Lines) && fw > 0 && !pastEnd && m.stampRole(r) == frBottom {
+			pastEnd = true // the last area's frame closes on the first row past the end (stamp_look.go)
+			sb.WriteString(sgr(cGutterLine, cBG, false, false, false) + blankGutter)
+			sb.WriteString(m.stampEdgeLeft(r, cBG))
+			m.stampBottom(sb, r, tw, cBG)
+			continue
+		}
 		if r >= len(b.Lines) {
 			sb.WriteString(sgr(cGutterLine, cBG, false, false, false))
 			sb.WriteString(blankGutter)
