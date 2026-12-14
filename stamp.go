@@ -13,8 +13,8 @@ package main
 // only the paragraph right under its stamp (a blank line right under it: it
 // is empty); a text block or diagram owns everything up to the next stamp.
 //
-// A page starts with a title and ends with a footer (it may be empty), so a
-// footer is what ends a page. Ctrl+T opens the stamp menu (A there, or Alt+Shift+A,
+// A page starts with a title; a footer (it may be empty) or the next title
+// ends it, and the last page needs a footer. Ctrl+T opens the stamp menu (A there, or Alt+Shift+A,
 // stamps the rest: each page's first paragraph a title, every other
 // paragraph a text block, and an empty footer on a last page without one).
 // Tables and diagrams are never stamped by guessing: they are asked for.
@@ -179,7 +179,7 @@ func (m *Model) stampLook() *stampState {
 	for i := range s.kinds {
 		s.kinds[i] = -1
 	}
-	page, ended := 1, false
+	page, ended, titled := 1, false, false
 	areas := stampAreas(lines)
 	ai := 0
 	for r := range lines {
@@ -187,9 +187,13 @@ func (m *Model) stampLook() *stampState {
 			ai++
 		}
 		if ai < len(areas) && areas[ai].marker == r {
-			if ended {
+			k := areas[ai].kind
+			if ended || k == skTitle && titled { // a footer ended the page, or a new title starts one
 				page++
-				ended = false
+				ended, titled = false, false
+			}
+			if k == skTitle {
+				titled = true
 			}
 			s.marks[r] = true
 			s.kinds[r] = int8(areas[ai].kind)
@@ -589,6 +593,9 @@ func stampPages(lines [][]rune) (pages []stampPage, problem string, at int) {
 	}
 	var cur *stampPage
 	for _, a := range areas {
+		if a.kind == skTitle {
+			cur = nil // every title starts a new page (the owner said yes, 14 Dec 2026)
+		}
 		if cur == nil {
 			if a.kind != skTitle {
 				return nil, fmt.Sprintf("Page %d starts with a %s (line %d). Every page starts with a title: Alt+1.", len(pages)+1, stampKinds[a.kind].name, a.marker+1), a.marker
@@ -608,26 +615,21 @@ func stampPages(lines [][]rune) (pages []stampPage, problem string, at int) {
 	return pages, "", 0
 }
 
-// stampWords is an area's words: a paragraph's lines joined into one line,
-// paragraphs a blank line apart.
+// stampWords is an area's words, line by line as they are written (the
+// owner's lists stay lists), at most one blank line between paragraphs.
 func stampWords(lines [][]rune, from, to int) string {
-	var paras []string
-	var cur []string
+	var out []string
 	for r := from; r < to; r++ {
 		l := strings.TrimSpace(string(lines[r]))
-		if l == "" {
-			if len(cur) > 0 {
-				paras = append(paras, strings.Join(cur, " "))
-				cur = nil
-			}
+		if l == "" && (len(out) == 0 || out[len(out)-1] == "") {
 			continue
 		}
-		cur = append(cur, l)
+		out = append(out, l)
 	}
-	if len(cur) > 0 {
-		paras = append(paras, strings.Join(cur, " "))
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
 	}
-	return strings.Join(paras, "\n\n")
+	return strings.Join(out, "\n")
 }
 
 // ---- the codex ---------------------------------------------------------------------------
@@ -713,7 +715,7 @@ func (m *Model) stampToCodex() tea.Cmd {
 // stampCodexTitle is the first title's words: a new codex's name.
 func stampCodexTitle(lines [][]rune, pages []stampPage) string {
 	tf, tt := pages[0].areas[0].own(lines)
-	return strings.ReplaceAll(stampWords(lines, tf, tt), "\n\n", " ")
+	return strings.Join(strings.Fields(stampWords(lines, tf, tt)), " ") // a codex's name: one line
 }
 
 // stampPutInCodex makes the stamped pages and puts them in codex id ("": a
@@ -787,19 +789,17 @@ func (m *Model) stampPutInCodex(id string) tea.Cmd {
 	}
 	missing := 0
 	dir := filepath.Dir(m.buf.Path)
+	room := m.stampRoom(cf)
 	var made []*codexPage
 	for _, pg := range pages {
-		p := &codexPage{Layout: stampLayout, From: from}
-		add := func(e *codexEl) {
-			e.ID = cf.NextID
-			cf.NextID++
-			p.Els = append(p.Els, e)
-		}
+		var heads []*codexEl
+		var items []stampItem
+		add := func(e *codexEl) { items = append(items, stampItem{el: e}) }
 		for _, a := range pg.areas {
 			from, to := a.own(lines)
 			switch a.kind {
 			case skTitle:
-				add(&codexEl{Kind: ceText, Slot: 0, Text: strings.ReplaceAll(stampWords(lines, from, to), "\n\n", " "), Head: 1})
+				heads = append(heads, &codexEl{Kind: ceText, Slot: 0, Text: stampWords(lines, from, to), Head: 1})
 			case skText:
 				add(&codexEl{Kind: ceText, Slot: 1, Text: stampWords(lines, from, to), Align: 1, VAlign: 1, Border: stampBorderText})
 			case skDiagram:
@@ -814,7 +814,7 @@ func (m *Model) stampPutInCodex(id string) tea.Cmd {
 					rows = append(rows, string(lines[r]))
 				}
 				g := parseStampGrid(rows)
-				add(&codexEl{Kind: ceText, Slot: 1, Text: keepSpaces(strings.Join(g.boxed(), "\n")), Align: 0, VAlign: 1}) // the table in the middle of the page (the user asked, 13 Dec 2026)
+				items = append(items, stampItem{el: &codexEl{Kind: ceText, Slot: 1, Text: keepSpaces(strings.Join(g.boxed(), "\n")), Align: 0, VAlign: 1}, grid: &g}) // the table in the middle of the page (the user asked, 13 Dec 2026)
 				for _, pic := range g.pictures() {
 					src := pic
 					if !filepath.IsAbs(src) {
@@ -829,11 +829,17 @@ func (m *Model) stampPutInCodex(id string) tea.Cmd {
 				}
 			case skFooter:
 				if w := stampWords(lines, from, to); w != "" {
-					add(&codexEl{Kind: ceText, Slot: 1, Text: strings.ReplaceAll(w, "\n\n", " "), VAlign: 2})
+					add(&codexEl{Kind: ceText, Slot: 1, Text: w, VAlign: 2})
 				}
 			}
 		}
-		made = append(made, p)
+		made = append(made, stampFlow(heads, items, room, from)...) // as many codex pages as it needs (stamp_flow.go)
+	}
+	for _, p := range made {
+		for _, e := range p.Els {
+			e.ID = cf.NextID
+			cf.NextID++
+		}
 	}
 	cf.Pages = append(append(append([]*codexPage{}, kept[:at]...), made...), kept[at:]...)
 	if err := saveCodex(id, cf); err != nil {
@@ -907,7 +913,7 @@ var stampHelp = helpGroup{"Stamper mode", false, []helpLine{
 	{"Ctrl + T", "the stamp menu: every choice, one key each"},
 	{"Alt + Shift + A", "stamp the rest: each page's first paragraph a title, every other paragraph a text block, an empty footer on a last page without one. Tables and diagrams are only stamped by hand"},
 	{"Alt + Shift + C", "make codex pages: one per stamped page (title at the top, blocks in the middle, footer at the bottom). It asks which codex they go in: a new one or any you have, the last one used first. Again: replaces only the pages this file put there"},
-	{"Pages", "a page starts with a title and ends with a footer; the footer may be empty"},
+	{"Pages", "every title starts a new page; a footer ends one (it may be empty), and the last page needs one"},
 	{"Alt + 3 on a table", "the table editor: arrows move · type to write · Enter write / done · Tab next cell · Alt + arrows add a row or column · Alt + Shift + arrows move it · Alt + D delete the row · Alt + Shift + D delete the column · Ctrl + D copy the row · Alt + H header row · Alt + I a picture · Alt + S a symbol · Ctrl + Z undo · Esc back to the text"},
 	{"Tables", "a table's rows share one left edge, centred as a block; when the cursor leaves a table its columns are lined up (Ctrl + Z puts it back)"},
 	{"Diagrams", "stamp them by hand for now; they will come from Draw mode"},

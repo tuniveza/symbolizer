@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -240,7 +241,7 @@ func TestStampToCodex(t *testing.T) {
 	if p.Layout != stampLayout || len(p.Els) != 4 {
 		t.Fatalf("%+v", p.Els)
 	}
-	if p.Els[0].Head != 1 || p.Els[0].Slot != 0 || p.Els[1].Text != "Waves come and go." || p.Els[1].Slot != 1 ||
+	if p.Els[0].Head != 1 || p.Els[0].Slot != 0 || p.Els[1].Text != "Waves come\nand go." || p.Els[1].Slot != 1 ||
 		!strings.Contains(p.Els[2].Text, keepSpaces("│ Cod  │ 3     │")) || p.Els[3].Text != "the end" || p.Els[3].Slot != 1 || p.Els[3].VAlign != 2 {
 		for _, e := range p.Els {
 			t.Logf("%+v", *e)
@@ -403,5 +404,71 @@ func TestStampIntoChosenCodex(t *testing.T) {
 	}
 	if loadSettings()[stampCodexKey(path)] != id {
 		t.Fatal("the choice should be remembered")
+	}
+}
+
+// Lines stay as written, and a page too long for one codex page carries on
+// over the next ones: nothing is cut off (a long list used to stop after two
+// lines), a table split keeps its header row on top.
+func TestStampCodexNothingCut(t *testing.T) {
+	var list, table []string
+	for i := 1; i <= 60; i++ {
+		list = append(list, fmt.Sprintf("item %d game engine", i))
+		table = append(table, fmt.Sprintf("| row %d | %d |", i, i*i))
+	}
+	m, path := stampTest(t, "◆ title\nDesigns\n\n¶ text\n"+strings.Join(list, "\n")+"\n\n╬ table\n| Name | Square |\n|---|---|\n"+strings.Join(table, "\n")+"\n\n▁ footer\nlast words\n")
+	m.stampPutInCodex("")
+	cf, err := loadCodex(loadSettings()[stampCodexKey(path)])
+	if err != nil {
+		t.Fatal(err)
+	}
+	room := m.stampRoom(cf)
+	var all string
+	heads := 0
+	for i, p := range cf.Pages {
+		if (i == 0) != (p.Layout == stampLayout) {
+			t.Fatalf("page %d layout %d", i+1, p.Layout)
+		}
+		used, max := 0, room.whole
+		if i == 0 {
+			max = room.first
+		}
+		for _, e := range p.Els {
+			if e.Head > 0 {
+				continue
+			}
+			used += stampItem{el: e}.rows(room.w)
+			all += e.Text + "\n"
+			heads += strings.Count(e.Text, "Name")
+		}
+		if used > max {
+			t.Fatalf("page %d takes %d rows, it has %d", i+1, used, max)
+		}
+	}
+	for _, want := range append(list, "row 60", "last words") {
+		if !strings.Contains(all, want+"\n") && !strings.Contains(all, keepSpaces(want)) {
+			t.Fatalf("%q is missing", want)
+		}
+	}
+	if len(cf.Pages) < 4 || heads < 2 {
+		t.Fatalf("%d pages, %d table headers", len(cf.Pages), heads)
+	}
+}
+
+// Every title starts a new page, also without a footer before it, in the
+// codex and in Stamper's page numbers.
+func TestStampTitleStartsPage(t *testing.T) {
+	m, path := stampTest(t, "◆ title\nOne\n\n¶ text\nwords\n\n◆ title\nTwo\n\n▁ footer\nend\n")
+	pages, problem, _ := stampPages(m.buf.Lines)
+	if problem != "" || len(pages) != 2 {
+		t.Fatalf("%d pages, %q", len(pages), problem)
+	}
+	if s := screenOf(m); !strings.Contains(s, "page 2") || !strings.Contains(s, "end of page 2") {
+		t.Fatalf("Stamper should number the second title's page 2:\n%s", s)
+	}
+	m.stampPutInCodex("")
+	cf, _ := loadCodex(loadSettings()[stampCodexKey(path)])
+	if len(cf.Pages) != 2 || cf.Pages[1].Els[0].Text != "Two" {
+		t.Fatalf("%d codex pages", len(cf.Pages))
 	}
 }
