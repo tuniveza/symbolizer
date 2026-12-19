@@ -496,8 +496,11 @@ func (m *Model) webCols() (pageW, cssW int) {
 	if w.css && m.width >= 100 && w.doc != nil {
 		cssW = min(60, m.width*2/5)
 	}
-	if w.pe != nil && w.pe.look != nil && w.doc != nil { // the look panel (web_look.go)
-		cssW = max(34, min(48, m.width*2/5))
+	if w.pe != nil && w.doc != nil && w.doc.path != "" {
+		cssW = m.webTrayW()   // the parts tray, to drag onto the page (web_drag.go)
+		if w.pe.look != nil { // the look panel (web_look.go)
+			cssW = max(34, min(48, m.width*2/5))
+		}
 	}
 	pageW = m.width - cssW
 	return
@@ -1249,6 +1252,9 @@ func (m *Model) webDocRows(h int) []string {
 	pw, cssW := m.webCols()
 	cw := m.webColW()
 	L := m.webLayout()
+	if w.pe != nil {
+		w.pe.trayW = 0 // set again if the tray is drawn
+	}
 	p := m.webPage()
 	d.scroll = max(0, min(d.scroll, m.webMaxScroll()))
 	// the head: the site and the page, and where in the site it is
@@ -1318,6 +1324,9 @@ func (m *Model) webDocRows(h int) []string {
 	var panel []string
 	if w.pe != nil && w.pe.look != nil {
 		panel = m.webLookPanel(cssW, h) // web_look.go
+	} else if w.pe != nil && d.path != "" {
+		panel = m.webTrayPanel(cssW, h) // web_drag.go
+		w.pe.trayW = cssW
 	} else {
 		panel = m.webCSSPanel(cssW, h)
 	}
@@ -1447,6 +1456,7 @@ var webHelp = helpGroup{"Web mode", false, []helpLine{
 	{"Alt + O", "open the website in the computer's web browser, at the page showing now (its web pages are written again first, so they hold every change); a page from the internet: its address; in the list: the chosen website"},
 	{"Link mode", "Alt + L on the chosen link, button or picture (Tab chooses it; on a website you can edit, buttons and pictures with no page yet can be chosen too): choose the page it goes to. Chosen with Enter or a click, it opens that page; on the web pages written out too. Any element given a page this way is a link"},
 	{"W: edit on the page", "no markup or CSS to type: ↑↓ or Tab choose a block (heading, paragraph, list item, picture, button …; a click chooses one too) · Enter, typing, or a click on the chosen block changes its words right there (**bold** *slanted* `code` [words](page) · Ctrl + B / I bold / slanted · Ctrl + K links words to a page · Alt + Enter a new line · Enter keeps · Esc as it was) · Ctrl + T adds a block under it · Alt + ↑↓ moves it · Delete twice takes it out · Alt + K makes it a heading, paragraph or quote · Alt + E its markup · Alt + L the page its button goes to · Ctrl + Z / Y undo / redo · Esc done"},
+	{"Drag and drop", "while editing on the page: drag a block up or down to move it · drag a part from the tray beside the page (a heading, words, a button to a page, a picture, a card, a table …) onto the page to add it there · a glowing line shows where it lands · a click on a part puts it under the chosen block · letting go over the tray drops nothing · Ctrl + Z takes a drop back"},
 	{"Alt + S: the look panel", "the chosen block's look, picked from lists with ← → (↑↓ choose a line, a click on a line's value changes it): words colour, background, size, weight, slant, lining up, font, space inside and round it, corners, border, width, shadow. The top line says what it changes: just this one, every one like it on this page, or on every page. Alt + G: the whole site's look (page colour, words colour, font, size, width). Colours, weight, slant and lining up show in the text view; the rest in the web browser (Alt + O)"},
 	{"Editing", "E the page's markup (HTML) · S the CSS (the site's and this page's own, as one text) · A the whole .website file · N a new page · D twice deletes the page. Everything is saved and the web pages beside it written again"},
 	{"In the editor", "sy's own text editor: every Text mode key (Shift highlights, Ctrl + C / X / V, Ctrl + Z / Y, Alt + Shift + arrows move lines, Ctrl + F find …) · Ctrl + S save · Esc save and close (with words highlighted: let go first). Its lines are centred; Alt + J puts them on the left and back"},

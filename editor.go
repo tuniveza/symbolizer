@@ -847,6 +847,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.stamp != nil && m.stamp.drag != nil {
 			return m.stampDragMotion(msg.Mouse()) // a frame's edge dragged (stamp_point.go)
 		}
+		if m.inWeb() && m.web != nil && m.web.pe != nil && m.web.pe.press != nil {
+			return m.webDragMotion(msg.Mouse()) // a block or a part dragged on a page (web_drag.go)
+		}
 		if m.inCodex() && m.codex != nil && m.codex.drawing {
 			return m.codexDrag(msg.Mouse()) // drawing with the mouse (codex_keys.go)
 		}
@@ -873,6 +876,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.stamp != nil && m.stamp.drag != nil {
 			return m.stampDragEnd() // stamp_point.go
+		}
+		if m.web != nil && m.web.pe != nil && m.web.pe.press != nil {
+			return m.webDragEnd(msg.Mouse()) // web_drag.go
 		}
 		if m.dragMargin != "" {
 			return m.marginRelease()
