@@ -52,6 +52,7 @@ type webLink struct {
 	href, text string
 	video      bool
 	row        int // its first line
+	el         int // its number among the elements that can be links (site_links.go), or -1
 }
 
 type webLayout struct {
@@ -106,6 +107,8 @@ type webReader struct {
 	kind   string
 	mark   string
 	id     string
+	order  map[*html.Node]int // the elements that can be links, numbered (site_links.go)
+	edit   bool               // the site can be edited: buttons and pictures with no page yet can be chosen too
 }
 
 func (r *webReader) st() int {
@@ -151,8 +154,35 @@ func (r *webReader) add(b wBlock) {
 }
 
 func (r *webReader) newLink(href, text string, video bool) int {
-	r.links = append(r.links, webLink{href: href, text: text, video: video})
+	r.links = append(r.links, webLink{href: href, text: text, video: video, el: -1})
 	return len(r.links) - 1
+}
+
+// elementLink: an element that can be a link (not inside another one)
+// becomes one, when it goes to a page or the site can be edited; it says
+// the link's number, or -1.
+func (r *webReader) elementLink(n *html.Node) int {
+	k, ok := r.order[n]
+	if !ok || r.link >= 0 {
+		return -1
+	}
+	href := linkTarget(n)
+	if href == "" && !r.edit {
+		return -1
+	}
+	text := squash(textOf(n))
+	if text == "" {
+		text = squash(attr(n, "alt"))
+	}
+	if text == "" {
+		text = squash(attr(n, "value"))
+	}
+	if text == "" {
+		text = map[bool]string{true: "a picture", false: "a " + n.Data}[n.DataAtom == atom.Img]
+	}
+	l := r.newLink(href, text, videoHost(href))
+	r.links[l].el = k
+	return l
 }
 
 func (r *webReader) walk(n *html.Node) {
@@ -169,6 +199,13 @@ func (r *webReader) walk(n *html.Node) {
 	}
 	if id := attr(n, "id"); id != "" && r.id == "" {
 		r.id = id
+	}
+	if n.DataAtom != atom.A {
+		if l := r.elementLink(n); l >= 0 { // a button, a picture …: its words are the link
+			old := r.link
+			r.link = l
+			defer func() { r.link = old }()
+		}
 	}
 	kids := func() {
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
@@ -308,13 +345,17 @@ func (r *webReader) walk(n *html.Node) {
 		}
 		return
 	case atom.A:
-		href := attr(n, "href")
-		if href == "" {
+		href := linkTarget(n)
+		old := r.link
+		l := r.elementLink(n)
+		if l < 0 && (href == "" || r.link >= 0) {
 			kids()
 			return
 		}
-		old := r.link
-		r.link = r.newLink(href, squash(textOf(n)), videoHost(href))
+		if l < 0 {
+			l = r.newLink(href, squash(textOf(n)), videoHost(href))
+		}
+		r.link = l
 		if strings.Contains(" "+attr(n, "class")+" ", " button ") || strings.Contains(attr(n, "role"), "button") {
 			r.cur = append(r.cur, wRun{"\u00a0‹\u00a0" + strings.ReplaceAll(squash(textOf(n)), " ", "\u00a0") + "\u00a0›\u00a0", wsButton, r.link})
 			r.link = old
@@ -406,10 +447,15 @@ func videoAddr(src string) string {
 // ---- laying the blocks out in lines ----------------------------------------------------------
 
 // layoutMarkup lays a page's markup out w cells wide.
-func layoutMarkup(markup string, w int) *webLayout {
+func layoutMarkup(markup string, w int) *webLayout { return layoutMarkupFor(markup, w, false) }
+
+// layoutMarkupFor: edit, the site can be edited (buttons and pictures not
+// linked yet can be chosen too, to link them with Alt + L).
+func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 	w = max(w, 16)
-	r := &webReader{link: -1}
-	for _, n := range parseMarkup(markup) {
+	nodes := parseMarkup(markup)
+	r := &webReader{link: -1, order: linkOrder(nodes), edit: edit}
+	for _, n := range nodes {
 		r.walk(n)
 	}
 	r.flush()

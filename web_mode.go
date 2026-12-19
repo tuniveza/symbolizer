@@ -425,6 +425,10 @@ func (m *Model) webFollow(i int, asVideo bool) tea.Cmd {
 	}
 	ln := L.links[i]
 	href := strings.TrimSpace(ln.href)
+	if href == "" {
+		m.say("“" + ln.text + "” goes to no page yet. Alt+L links it to one.")
+		return nil
+	}
 	if d.addr != "" {
 		if base, err := url.Parse(d.addr); err == nil {
 			if u, err := base.Parse(href); err == nil && !strings.HasPrefix(href, "#") {
@@ -508,7 +512,7 @@ func (m *Model) webLayout() *webLayout {
 	cw := m.webColW()
 	key := fmt.Sprintf("%s|%d|%d|%d", p.Name, cw, w.doc.ver, currentTheme)
 	if w.doc.lay == nil || w.doc.layFor != key {
-		w.doc.lay = layoutMarkup(p.HTML, cw)
+		w.doc.lay = layoutMarkupFor(p.HTML, cw, w.doc.path != "")
 		w.doc.layFor = key
 		if w.doc.link >= len(w.doc.lay.links) {
 			w.doc.link = -1
@@ -725,16 +729,32 @@ func (m *Model) webDocKey(name string, k tea.Key) tea.Cmd {
 		return m.webBack()
 	case "alt+right":
 		return m.webForward()
-	case "[", "]":
+	case "[", "]", "left", "right":
 		i := d.site.pageAt(d.page)
 		n := len(d.site.Pages)
+		if n == 1 {
+			m.say("This website has one page. N makes another.")
+		}
 		if n > 1 {
-			step := map[bool]int{true: 1, false: -1}[name == "]"]
+			step := map[bool]int{true: 1, false: -1}[name == "]" || name == "right"]
 			m.webShowPage(d.site.Pages[(i+step+n)%n], "")
 			m.say(fmt.Sprintf("Page %d of %d: %s", d.site.pageAt(d.page)+1, n, m.webPage().Title))
 		}
 	case "p":
 		m.webPagesPicker()
+		return nil
+	case "alt+l":
+		if editable() {
+			m.webLinkMode()
+		}
+		return nil
+	case "t":
+		if editable() {
+			if p := m.webPage(); p != nil {
+				w.input = &webInput{what: "rename page", text: []rune(p.Title)}
+				w.input.pos = len(w.input.text)
+			}
+		}
 		return nil
 	case "c":
 		w.css = !w.css
@@ -906,6 +926,20 @@ func (m *Model) webInputKey(name string, k tea.Key) tea.Cmd {
 				return nil
 			}
 			m.webNewSite(t)
+		case "rename page":
+			p := m.webPage()
+			if t == "" || p == nil {
+				return nil
+			}
+			old := p.Name
+			w.doc.site.renamePage(p, t)
+			w.doc.page = p.Name
+			m.webSave("")
+			if p.Name != old {
+				m.say("The page is now “" + t + "”, name " + p.Name + ". Links to it follow.")
+			} else {
+				m.say("The page is now “" + t + "” (name " + p.Name + ").")
+			}
 		case "new page":
 			if t == "" || w.doc == nil {
 				return nil
@@ -1084,7 +1118,7 @@ func (m *Model) webRows(sb *strings.Builder) {
 
 func (m *Model) webInputRow() string {
 	in := m.web.input
-	ask := map[string]string{"go": "Address, .website file or folder:", "new site": "The new website's name:", "new page": "The new page's title:"}[in.what]
+	ask := map[string]string{"go": "Address, .website file or folder:", "new site": "The new website's name:", "new page": "The new page's title:", "rename page": "This page's new name:"}[in.what]
 	bg := cStatusBG
 	head := sgr(cEmber, bg, true, false, false) + iconCell(modes[webMode].Icon()) + " " + sgr(cStatusText, bg, false, false, false) + ask + "  "
 	hint := sgr(cDim, bg, false, true, false) + "   Enter go · Esc not now"
@@ -1189,7 +1223,7 @@ func (m *Model) webDocRows(h int) []string {
 	site := d.site.Title
 	where := ""
 	if n := len(d.site.Pages); n > 1 {
-		where = fmt.Sprintf("  ·  page %d of %d", d.site.pageAt(d.page)+1, n)
+		where = fmt.Sprintf("  ·  %s  ·  page %d of %d", d.page, d.site.pageAt(d.page)+1, n)
 	}
 	if d.addr != "" {
 		site = hostOf(d.addr)
@@ -1328,7 +1362,7 @@ func (m *Model) webBar() string {
 	case w != nil && w.doc != nil && w.video != nil:
 		sets = [][]string{{"Alt+P pause", "Alt+, back 10 s", "Alt+. on 10 s", "Alt+- quieter", "Alt+= louder", "Alt+F full screen", "Alt+X stop", "Tab links", "Enter follow"}, {"Alt+P pause", "Alt+, Alt+. seek", "Alt+X stop", "Tab links"}}
 	case w != nil && w.doc != nil && w.doc.path != "":
-		sets = [][]string{{"Tab links", "Enter follow", "Backspace back", "[ ] pages", "P all pages", "E markup", "S CSS", "A whole file", "N new page", "D delete page", "C CSS beside", "Ctrl+L address"}, {"Tab links", "Enter follow", "Backspace back", "E markup", "S CSS", "A whole file", "N page"}, {"Tab", "Enter", "E", "S", "A", "N"}}
+		sets = [][]string{{"Tab links", "Enter follow", "Alt+L link to a page", "← → pages", "Backspace back", "P all pages", "T rename page", "E markup", "S CSS", "A whole file", "N new page", "D delete page", "C CSS beside", "Ctrl+L address"}, {"Tab links", "Enter follow", "Alt+L link", "← → pages", "E markup", "S CSS", "A whole file", "N page"}, {"Tab", "Enter", "Alt+L", "← →", "E", "S", "A", "N"}}
 	case w != nil && w.doc != nil:
 		sets = [][]string{{"Tab links", "Enter follow", "V play as video", "Backspace back", "Alt+→ forward", "R load again", "C CSS beside", "Ctrl+L address", "Esc websites"}, {"Tab links", "Enter follow", "Backspace back", "Ctrl+L address"}}
 	default:
@@ -1352,7 +1386,8 @@ var webHelp = helpGroup{"Web mode", false, []helpLine{
 	{"The list", "↑↓ choose · Enter open (a folder of HTML pages becomes one .website file, its links page switches) · type to search · Ctrl + L an address, file or folder · Ctrl + N a new website · Ctrl + R look again"},
 	{"Address line", "Ctrl + L: type an address, a .website file or a folder · ← → Home End move · Ctrl + ← → by word · Backspace / Delete · Ctrl + W a word · Ctrl + U all of it"},
 	{"Reading", "↑↓ or J K scroll · PgUp / PgDn or Space · Home / End · Tab / Shift + Tab choose a link · Enter follow it · Backspace or Alt + ← back · Alt + → forward · Esc the list"},
-	{"A site's pages", "[ ] previous / next page · P all the pages · a link to another page just switches to it"},
+	{"A site's pages", "← → or [ ] previous / next page (when no editor or address line is open) · P all the pages · a link to another page just switches to it · each page has a name (shown at the top); T renames it, and every link to it follows"},
+	{"Link mode", "Alt + L on the chosen link, button or picture (Tab chooses it; on a website you can edit, buttons and pictures with no page yet can be chosen too): choose the page it goes to. Chosen with Enter or a click, it opens that page; on the web pages written out too. Any element given a page this way is a link"},
 	{"Editing", "E the page's markup (HTML) · S the CSS (the site's and this page's own, as one text) · A the whole .website file · N a new page · D twice deletes the page. Everything is saved and the web pages beside it written again"},
 	{"In the editor", "sy's own text editor: every Text mode key (Shift highlights, Ctrl + C / X / V, Ctrl + Z / Y, Alt + Shift + arrows move lines, Ctrl + F find …) · Ctrl + S save · Esc save and close (with words highlighted: let go first). Its lines are centred; Alt + J puts them on the left and back"},
 	{"Emmet", "Tab expands an abbreviation: ul>li*3, nav>a*4, table>tr*3>td*2 in the markup, m10 or df in the CSS · Ctrl + E wraps the highlighted words · tags close and rename themselves · Alt + W Emmet's actions"},
@@ -1361,3 +1396,68 @@ var webHelp = helpGroup{"Web mode", false, []helpLine{
 	{"Videos", "Enter on a video (YouTube and other sites) plays it in a floating window over sy · V plays any chosen link as a video · Alt + P pause · Alt + , / Alt + . 10 seconds back / on · Alt + - / Alt + = quieter / louder · Alt + F full screen · Alt + X stop. In the video window mpv's own keys work too: Space, ← →, F, Q"},
 	{"Stamper", "Alt + Shift + W makes the stamped pages a website: a .website file in ~/web and its web pages (Emberistal, everything centred) in a folder beside it"},
 }}
+
+// webLinkMode is Alt + L on the chosen link, button or picture: link mode,
+// to choose the page it goes to (site_links.go).
+func (m *Model) webLinkMode() {
+	d := m.web.doc
+	L := m.webLayout()
+	if L == nil || d.link < 0 || d.link >= len(L.links) {
+		m.say("Tab to a link, button or picture first, then Alt+L links it to a page.")
+		return
+	}
+	ln := L.links[d.link]
+	if ln.el < 0 {
+		m.say("“" + ln.text + "” is a video: it plays, it cannot go to a page.")
+		return
+	}
+	cur, _, _ := d.site.siteLink(ln.href)
+	p := &picker{
+		title: "🔗 Link mode  ·  “" + ln.text + "” goes to which page?",
+		note:  "Chosen (Enter or a click), it opens that page. The page it goes to now is marked.",
+		keys:  "Up / Down chooses.  Enter links it.  Esc: as it was.",
+	}
+	link := func(pg *sitePage) func(m *Model) tea.Cmd {
+		return func(m *Model) tea.Cmd {
+			page := m.webPage()
+			if page == nil {
+				return nil
+			}
+			name := ""
+			if pg != nil {
+				name = pg.Name
+			}
+			out, ok := setPageLink(page.HTML, ln.el, name)
+			if !ok {
+				m.sayErr("Could not find “" + ln.text + "” in the markup to link it.")
+				return nil
+			}
+			page.HTML = out
+			keep := d.link
+			m.webSave("")
+			m.webLayout()
+			d.link = keep
+			if pg == nil {
+				m.say("“" + ln.text + "” goes to no page now.")
+			} else {
+				m.say("“" + ln.text + "” now goes to “" + pg.Title + "” (" + pg.Name + "). Enter follows it.")
+			}
+			return nil
+		}
+	}
+	for i, pg := range d.site.Pages {
+		label := stHelpKey.Render(fmt.Sprintf("%2d  ", i+1)) + stHelpText.Render(pg.Title) + stHelpNew.Render("  ·  "+pg.Name)
+		if pg.Name == d.page {
+			label += stHelpNew.Render("  ·  this page")
+		}
+		if cur != nil && cur == pg {
+			label += stModified.Background(hex(cBG)).Render("  ·  goes here now")
+			p.sel = i
+		}
+		p.items = append(p.items, pickItem{label: label, open: link(pg)})
+	}
+	if ln.href != "" {
+		p.items = append(p.items, pickItem{label: stHelpKey.Render(" ✕  ") + stHelpText.Render("No page") + stHelpNew.Render("  ·  take its link off"), open: link(nil)})
+	}
+	m.picker = p
+}

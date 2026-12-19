@@ -342,3 +342,91 @@ func TestWebAddressLine(t *testing.T) {
 	}
 	press(m, "esc")
 }
+
+// Alt+L links a button, a picture or a link to a page; chosen, it goes
+// there; ← → switch pages; T renames a page and links follow.
+func TestWebLinkMode(t *testing.T) {
+	web := t.TempDir()
+	t.Setenv("SY_WEB_DIR", web)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := newTest(t, "")
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	m.setMode(webMode)
+	m.webNewSite("Linky")
+	d := m.web.doc
+	home := m.webPage()
+	home.HTML = "<p>Hello.</p>\n<button>Go on</button>\n<img src=\"x.png\" alt=\"A fox\">"
+	d.site.Pages = append(d.site.Pages, &sitePage{Name: "shed", Title: "The Shed", HTML: "<p>In the shed.</p>"})
+	m.webSave("")
+	press(m, "right")
+	if d.page != "shed" {
+		t.Fatalf("→ should show the next page, on %q", d.page)
+	}
+	press(m, "left")
+	if d.page != home.Name {
+		t.Fatalf("← should show the page before, on %q", d.page)
+	}
+	press(m, "tab") // the button, not linked yet
+	L := m.webLayout()
+	if d.link != 0 || L.links[0].text != "Go on" || L.links[0].href != "" {
+		t.Fatalf("Tab should choose the button: link %d %+v", d.link, L.links)
+	}
+	press(m, "enter")
+	if d.page != home.Name {
+		t.Fatalf("a button with no page goes nowhere")
+	}
+	press(m, "alt+l")
+	if m.picker == nil {
+		t.Fatalf("Alt+L should open link mode")
+	}
+	press(m, "down")
+	press(m, "enter") // The Shed
+	if !strings.Contains(home.HTML, `<button data-page="shed">Go on</button>`) || !strings.Contains(home.HTML, "<p>Hello.</p>\n") {
+		t.Fatalf("the button should go to the shed, the rest as it was:\n%s", home.HTML)
+	}
+	press(m, "tab") // the picture
+	press(m, "alt+l")
+	press(m, "down")
+	press(m, "enter")
+	if !strings.Contains(home.HTML, `data-page="shed"`) || strings.Count(home.HTML, `data-page="shed"`) != 2 {
+		t.Fatalf("the picture should go to the shed too:\n%s", home.HTML)
+	}
+	press(m, "shift+tab") // back on the button
+	press(m, "enter")
+	if d.page != "shed" {
+		t.Fatalf("the linked button should open the shed, on %q", d.page)
+	}
+	idx, _ := os.ReadFile(filepath.Join(web, "linky", "index.html"))
+	if !strings.Contains(string(idx), `onclick="location.href=&#39;shed.html&#39;"`) {
+		t.Fatalf("on the web the button should open shed.html:\n%s", idx)
+	}
+	// rename: links follow
+	press(m, "t")
+	press(m, "ctrl+u")
+	typeStr(m, "Tool Shed")
+	press(m, "enter")
+	if d.page != "tool-shed" || !strings.Contains(home.HTML, `data-page="tool-shed"`) || strings.Contains(home.HTML, `"shed"`) {
+		t.Fatalf("renaming should follow in links: page %q\n%s", d.page, home.HTML)
+	}
+	// take a link off
+	press(m, "left")
+	press(m, "tab")
+	press(m, "alt+l")
+	press(m, "down") // from "goes here now" (the shed) to "No page"
+	press(m, "enter")
+	if strings.Count(home.HTML, "data-page") != 1 {
+		t.Fatalf("No page should take the button's link off:\n%s", home.HTML)
+	}
+}
+
+func TestSetPageLinkKeepsMarkup(t *testing.T) {
+	in := "<nav>\n  <a href=\"x\">X</a>   <a>Y</a>\n</nav>\n<input type=\"submit\" value=\"Send\">"
+	out, ok := setPageLink(in, 1, "about")
+	if !ok || out != "<nav>\n  <a href=\"x\">X</a>   <a href=\"about\">Y</a>\n</nav>\n<input type=\"submit\" value=\"Send\">" {
+		t.Fatalf("got %q", out)
+	}
+	out, _ = setPageLink(in, 2, "about")
+	if !strings.Contains(out, `<input type="submit" value="Send" data-page="about"/>`) && !strings.Contains(out, `<input type="submit" value="Send" data-page="about">`) {
+		t.Fatalf("got %q", out)
+	}
+}

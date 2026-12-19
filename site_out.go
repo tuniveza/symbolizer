@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	xhtml "golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -232,6 +233,8 @@ input, textarea, select {
 }
 input:focus, textarea:focus { outline: none; border-color: var(--ember); }
 
+[data-page] { cursor: pointer; }
+
 footer {
   width: 100%;
   margin-top: 1.6rem;
@@ -313,6 +316,22 @@ func exportSite(s *site, dir string) (int, error) {
 			walkHTML(n, func(c *xhtml.Node) bool {
 				if c.Type != xhtml.ElementNode {
 					return true
+				}
+				for _, a := range c.Attr {
+					if a.Key == "data-page" && c.DataAtom != atom.A && c.DataAtom != atom.Area {
+						if tp, frag, ok := s.siteLink(a.Val); ok && tp != nil { // an element linked to a page (site_links.go): a click opens it
+							v := relTo(me, files[tp.Name])
+							if frag != "" {
+								v += "#" + frag
+							}
+							js := "location.href='" + strings.ReplaceAll(v, "'", "%27") + "'"
+							c.Attr = append(c.Attr, xhtml.Attribute{Key: "onclick", Val: js}, xhtml.Attribute{Key: "onkeydown", Val: "if(event.key==='Enter'){" + js + "}"}, xhtml.Attribute{Key: "role", Val: "link"})
+							if c.DataAtom != atom.Button && c.DataAtom != atom.Input {
+								c.Attr = append(c.Attr, xhtml.Attribute{Key: "tabindex", Val: "0"})
+							}
+						}
+						break
+					}
 				}
 				for i, a := range c.Attr {
 					switch a.Key {
