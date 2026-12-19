@@ -102,4 +102,3 @@ func TestAltAltBBackToDesign(t *testing.T) {
 		t.Fatalf("in Design, Alt, Alt, B must stay in Design")
 	}
 }
-
