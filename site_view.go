@@ -39,13 +39,17 @@ const (
 type wRun struct {
 	text string
 	st   int
-	link int // -1: not a link
+	link int    // -1: not a link
+	lk   *wLook // colours and a weight its CSS gives it (web_css.go), or nil
 }
 
 type wLine struct {
-	runs []wRun
-	w    int
-	pad  int // -1: centred; else the gap on its left (code and tables keep one left edge)
+	runs  []wRun
+	w     int
+	pad   int    // -1: centred; else the gap on its left (code and tables keep one left edge)
+	unit  int    // the block it belongs to, for editing on the page (web_page.go); -1: none
+	align string // "left" or "right": lined up so in a box bw wide ("" centred)
+	bw    int
 }
 
 type webLink struct {
@@ -60,6 +64,18 @@ type webLayout struct {
 	links   []webLink
 	anchors map[string]int // id → line
 	w       int
+
+	// the blocks that can be chosen to edit on the page (web_page.go): the
+	// element each is in the markup, and its first and last line
+	units    []elRef
+	unitRows [][2]int
+}
+
+// elRef finds an element in the markup again: its tag, and its number among
+// the elements with that tag, in the order they are written (web_src.go).
+type elRef struct {
+	tag string
+	nth int
 }
 
 // videoHost: is href a video sy plays in its video window (mpv)?
@@ -93,6 +109,8 @@ type wBlock struct {
 	quote bool
 	dim   bool
 	id    string
+	el    elRef  // the element it is in the markup (tag "": none)
+	align string // its CSS lines it up: "left", "right" ("" centred)
 }
 
 type webReader struct {
@@ -109,6 +127,30 @@ type webReader struct {
 	id     string
 	order  map[*html.Node]int // the elements that can be links, numbered (site_links.go)
 	edit   bool               // the site can be edited: buttons and pictures with no page yet can be chosen too
+
+	refs    map[*html.Node]elRef // every element's place in the markup (web_src.go)
+	el      elRef                // the innermost block being read, that can be edited
+	firstEl elRef                // the block the paragraph being read started in
+	rules   []simpleRule         // the page's CSS, simple rules only (web_css.go)
+	look    *wLook               // what the CSS gives the text being read now
+	firstLk *wLook
+}
+
+// put adds a run of text to the paragraph being read, with its look.
+func (r *webReader) put(x wRun) {
+	if x.lk == nil {
+		x.lk = r.look
+	}
+	r.cur = append(r.cur, x)
+}
+
+func hasWords(rs []wRun) bool {
+	for _, x := range rs {
+		if strings.TrimSpace(x.text) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *webReader) st() int {
@@ -122,7 +164,7 @@ func (r *webReader) text(s string) {
 	if s == "" {
 		return
 	}
-	r.cur = append(r.cur, wRun{s, r.st(), r.link})
+	r.put(wRun{s, r.st(), r.link, nil})
 }
 
 // flush ends the paragraph being read.
@@ -138,7 +180,7 @@ func (r *webReader) flush() {
 		if k == "" {
 			k = "p"
 		}
-		r.blocks = append(r.blocks, wBlock{kind: k, runs: r.cur, mark: r.mark, quote: r.quote > 0, dim: r.dim > 0, id: r.id})
+		r.blocks = append(r.blocks, wBlock{kind: k, runs: r.cur, mark: r.mark, quote: r.quote > 0, dim: r.dim > 0, id: r.id, el: r.firstEl, align: lookAlign(r.firstLk)})
 		r.mark, r.id = "", ""
 	}
 	r.cur = nil
@@ -147,6 +189,17 @@ func (r *webReader) flush() {
 func (r *webReader) add(b wBlock) {
 	r.flush()
 	b.quote, b.dim = r.quote > 0, r.dim > 0
+	if b.el.tag == "" {
+		b.el = r.el
+	}
+	if b.align == "" {
+		b.align = lookAlign(r.look)
+	}
+	for i := range b.runs {
+		if b.runs[i].lk == nil {
+			b.runs[i].lk = r.look
+		}
+	}
 	if b.id == "" {
 		b.id, r.id = r.id, ""
 	}
@@ -188,6 +241,9 @@ func (r *webReader) elementLink(n *html.Node) int {
 func (r *webReader) walk(n *html.Node) {
 	switch n.Type {
 	case html.TextNode:
+		if !hasWords(r.cur) && strings.TrimSpace(n.Data) != "" {
+			r.firstEl, r.firstLk = r.el, r.look
+		}
 		r.text(n.Data)
 		return
 	case html.ElementNode:
@@ -196,6 +252,21 @@ func (r *webReader) walk(n *html.Node) {
 			r.walk(c)
 		}
 		return
+	}
+	if ref, ok := r.refs[n]; ok && editBlock(n) {
+		old := r.el
+		r.el = ref
+		defer func() { r.el = old }()
+	}
+	if r.rules != nil || n.Attr != nil {
+		if ds := elementDecls(r.rules, n); len(ds) > 0 {
+			old := r.look
+			r.look = lookOf(r.look, ds, cBG)
+			defer func() { r.look = old }()
+		}
+	}
+	if !hasWords(r.cur) {
+		r.firstEl, r.firstLk = r.el, r.look
 	}
 	if id := attr(n, "id"); id != "" && r.id == "" {
 		r.id = id
@@ -310,7 +381,7 @@ func (r *webReader) walk(n *html.Node) {
 		if alt == "" {
 			alt = "picture"
 		}
-		r.cur = append(r.cur, wRun{"▣ " + alt, wsImage, r.link})
+		r.put(wRun{"▣ " + alt, wsImage, r.link, nil})
 		return
 	case atom.Iframe, atom.Embed, atom.Object:
 		src := attr(n, "src")
@@ -324,7 +395,7 @@ func (r *webReader) walk(n *html.Node) {
 			}
 			r.flush()
 			l := r.newLink(videoAddr(src), title, true)
-			r.add(wBlock{kind: "video", runs: []wRun{{"▶  " + title + "  ·  " + hostOf(src), wsVideo, l}}})
+			r.add(wBlock{kind: "video", runs: []wRun{{"▶  " + title + "  ·  " + hostOf(src), wsVideo, l, nil}}})
 		}
 		return
 	case atom.Video, atom.Audio:
@@ -341,7 +412,7 @@ func (r *webReader) walk(n *html.Node) {
 				title = map[bool]string{true: "a video", false: "a sound"}[n.DataAtom == atom.Video]
 			}
 			l := r.newLink(src, title, true)
-			r.add(wBlock{kind: "video", runs: []wRun{{"▶  " + title, wsVideo, l}}})
+			r.add(wBlock{kind: "video", runs: []wRun{{"▶  " + title, wsVideo, l, nil}}})
 		}
 		return
 	case atom.A:
@@ -357,12 +428,12 @@ func (r *webReader) walk(n *html.Node) {
 		}
 		r.link = l
 		if strings.Contains(" "+attr(n, "class")+" ", " button ") || strings.Contains(attr(n, "role"), "button") {
-			r.cur = append(r.cur, wRun{"\u00a0‹\u00a0" + strings.ReplaceAll(squash(textOf(n)), " ", "\u00a0") + "\u00a0›\u00a0", wsButton, r.link})
+			r.put(wRun{"\u00a0‹\u00a0" + strings.ReplaceAll(squash(textOf(n)), " ", "\u00a0") + "\u00a0›\u00a0", wsButton, r.link, nil})
 			r.link = old
 			return
 		}
 		if videoHost(href) {
-			r.cur = append(r.cur, wRun{"▶ ", wsVideo, r.link})
+			r.put(wRun{"▶ ", wsVideo, r.link, nil})
 		}
 		kids()
 		r.link = old
@@ -396,14 +467,14 @@ func (r *webReader) walk(n *html.Node) {
 		if w == "" {
 			w = attr(n, "value")
 		}
-		r.cur = append(r.cur, wRun{"[ " + w + " ]", wsDim, r.link})
+		r.put(wRun{"[ " + w + " ]", wsDim, r.link, nil})
 		return
 	case atom.Button:
-		r.cur = append(r.cur, wRun{"\u00a0‹\u00a0" + strings.ReplaceAll(squash(textOf(n)), " ", "\u00a0") + "\u00a0›\u00a0", wsButton, r.link})
+		r.put(wRun{"\u00a0‹\u00a0" + strings.ReplaceAll(squash(textOf(n)), " ", "\u00a0") + "\u00a0›\u00a0", wsButton, r.link, nil})
 		return
 	case atom.Summary:
 		r.flush()
-		r.cur = append(r.cur, wRun{"▾ ", wsMark, -1})
+		r.put(wRun{"▾ ", wsMark, -1, nil})
 		styled(wsBold)
 		r.flush()
 		return
@@ -452,9 +523,18 @@ func layoutMarkup(markup string, w int) *webLayout { return layoutMarkupFor(mark
 // layoutMarkupFor: edit, the site can be edited (buttons and pictures not
 // linked yet can be chosen too, to link them with Alt + L).
 func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
+	return layoutMarkupCSS(markup, "", w, edit)
+}
+
+// layoutMarkupCSS: css, the page's style sheet; the text view shows the
+// colours, weight, slant and lining-up it gives (web_css.go).
+func layoutMarkupCSS(markup, css string, w int, edit bool) *webLayout {
 	w = max(w, 16)
 	nodes := parseMarkup(markup)
-	r := &webReader{link: -1, order: linkOrder(nodes), edit: edit}
+	r := &webReader{link: -1, order: linkOrder(nodes), edit: edit, refs: nodeRefs(nodes)}
+	if strings.TrimSpace(css) != "" {
+		r.rules = simpleRules(css)
+	}
 	for _, n := range nodes {
 		r.walk(n)
 	}
@@ -465,11 +545,19 @@ func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 	}
 	blank := func() {
 		if n := len(L.lines); n > 0 && len(L.lines[n-1].runs) > 0 {
-			L.lines = append(L.lines, wLine{pad: -1})
+			L.lines = append(L.lines, wLine{pad: -1, unit: -1})
 		}
 	}
+	unitOf := map[elRef]int{}
+	unit, align, bw := -1, "", 0
 	put := func(runs []wRun, pad int) {
-		ln := wLine{runs: runs, pad: pad}
+		ln := wLine{runs: runs, pad: pad, unit: unit, align: align, bw: bw}
+		if unit >= 0 {
+			if L.unitRows[unit][0] < 0 {
+				L.unitRows[unit][0] = len(L.lines)
+			}
+			L.unitRows[unit][1] = len(L.lines)
+		}
 		for _, x := range runs {
 			ln.w += runewidth.StringWidth(x.text)
 			if x.link >= 0 && L.links[x.link].row < 0 {
@@ -482,6 +570,21 @@ func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 	for _, b := range r.blocks {
 		if b.id != "" {
 			L.anchors[b.id] = len(L.lines)
+		}
+		unit = -1
+		if b.el.tag != "" {
+			u, ok := unitOf[b.el]
+			if !ok {
+				u = len(L.units)
+				unitOf[b.el] = u
+				L.units = append(L.units, b.el)
+				L.unitRows = append(L.unitRows, [2]int{-1, -1})
+			}
+			unit = u
+		}
+		align, bw = b.align, map[string]int{"h1": w - 4, "h2": w - 4, "h3": w - 4, "li": w - 8, "video": w - 4}[b.kind]
+		if bw == 0 {
+			bw = min(w-6, 72)
 		}
 		tone := func(st int) int {
 			switch {
@@ -499,19 +602,19 @@ func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 			if runewidth.StringWidth(t)*2+2 <= w-4 {
 				t = spaced(strings.ToUpper(t))
 			}
-			for _, l := range wrapRuns([]wRun{{t, wsH1, firstLink(b.runs)}}, w-4) {
+			for _, l := range wrapRuns([]wRun{{t, wsH1, firstLink(b.runs), firstLook(b.runs)}}, w-4) {
 				put(l, -1)
 			}
-			put([]wRun{{ornament(min(w-4, max(16, runewidth.StringWidth(t)+6))), wsRule, -1}}, -1)
-			L.lines = append(L.lines, wLine{pad: -1})
+			put([]wRun{{ornament(min(w-4, max(16, runewidth.StringWidth(t)+6))), wsRule, -1, nil}}, -1)
+			L.lines = append(L.lines, wLine{pad: -1, unit: -1})
 		case "h2":
 			blank()
-			runs := append([]wRun{{"◆  ", wsRule, -1}}, restyle(b.runs, wsH2)...)
-			runs = append(runs, wRun{"  ◆", wsRule, -1})
+			runs := append([]wRun{{"◆  ", wsRule, -1, nil}}, restyle(b.runs, wsH2)...)
+			runs = append(runs, wRun{"  ◆", wsRule, -1, nil})
 			for _, l := range wrapRuns(runs, w-4) {
 				put(l, -1)
 			}
-			L.lines = append(L.lines, wLine{pad: -1})
+			L.lines = append(L.lines, wLine{pad: -1, unit: -1})
 		case "h3":
 			blank()
 			for _, l := range wrapRuns(restyle(b.runs, wsH3), w-4) {
@@ -521,7 +624,7 @@ func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 			if prevKind != "li" {
 				blank()
 			}
-			runs := append([]wRun{{b.mark + " ", wsMark, -1}}, b.runs...)
+			runs := append([]wRun{{b.mark + " ", wsMark, -1, nil}}, b.runs...)
 			for i := range runs {
 				runs[i].st = tone(runs[i].st)
 			}
@@ -537,13 +640,13 @@ func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 			mw = min(mw, w-2)
 			pad := max(0, (w-mw)/2)
 			for _, l := range b.pre {
-				put([]wRun{{runewidth.Truncate(l, w-2, "…"), wsCode, -1}}, pad)
+				put([]wRun{{runewidth.Truncate(l, w-2, "…"), wsCode, -1, nil}}, pad)
 			}
-			L.lines = append(L.lines, wLine{pad: -1})
+			L.lines = append(L.lines, wLine{pad: -1, unit: -1})
 		case "rule":
 			blank()
-			put([]wRun{{ornament(min(w-8, 40)), wsRule, -1}}, -1)
-			L.lines = append(L.lines, wLine{pad: -1})
+			put([]wRun{{ornament(min(w-8, 40)), wsRule, -1, nil}}, -1)
+			L.lines = append(L.lines, wLine{pad: -1, unit: -1})
 		case "table":
 			blank()
 			rows := boxTable(b.rows, b.head, w-2)
@@ -557,15 +660,15 @@ func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 				if b.head && i == 1 {
 					st = wsH3
 				}
-				put([]wRun{{l, st, -1}}, pad)
+				put([]wRun{{l, st, -1, nil}}, pad)
 			}
-			L.lines = append(L.lines, wLine{pad: -1})
+			L.lines = append(L.lines, wLine{pad: -1, unit: -1})
 		case "video":
 			blank()
 			for _, l := range wrapRuns(b.runs, w-4) {
 				put(l, -1)
 			}
-			L.lines = append(L.lines, wLine{pad: -1})
+			L.lines = append(L.lines, wLine{pad: -1, unit: -1})
 		default:
 			if prevKind != "p" || b.quote || b.dim {
 				blank()
@@ -575,7 +678,7 @@ func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 				runs[i].st = tone(runs[i].st)
 			}
 			if b.quote {
-				runs = append(append([]wRun{{"❝ ", wsRule, -1}}, runs...), wRun{" ❞", wsRule, -1})
+				runs = append(append([]wRun{{"❝ ", wsRule, -1, nil}}, runs...), wRun{" ❞", wsRule, -1, nil})
 			}
 			width := w - 6
 			if b.quote {
@@ -584,7 +687,7 @@ func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 			for _, l := range wrapRuns(runs, min(width, 72)) {
 				put(l, -1)
 			}
-			L.lines = append(L.lines, wLine{pad: -1})
+			L.lines = append(L.lines, wLine{pad: -1, unit: -1})
 		}
 		prevKind = b.kind
 	}
@@ -592,7 +695,13 @@ func layoutMarkupFor(markup string, w int, edit bool) *webLayout {
 		L.lines = L.lines[:len(L.lines)-1]
 	}
 	if len(L.lines) == 0 {
-		put([]wRun{{"This page is empty. E writes its markup.", wsDim, -1}}, -1)
+		unit = -1
+		put([]wRun{{"This page is empty. E writes its markup · W edits it on the page.", wsDim, -1, nil}}, -1)
+	}
+	for u := range L.unitRows { // a unit with no lines of its own shows nowhere
+		if L.unitRows[u][0] < 0 {
+			L.unitRows[u] = [2]int{0, -1}
+		}
 	}
 	return L
 }
@@ -676,7 +785,7 @@ func wrapRuns(runs []wRun, w int) [][]wRun {
 			if end < 0 {
 				end = len(t)
 			}
-			words = append(words, word{wRun{t[:end], x.st, x.link}, space, nl})
+			words = append(words, word{wRun{t[:end], x.st, x.link, x.lk}, space, nl})
 			space, nl = false, false
 			t = t[end:]
 		}
@@ -708,7 +817,7 @@ func wrapRuns(runs []wRun, w int) [][]wRun {
 			if cut == "" {
 				break
 			}
-			line = append(line, wRun{cut, wd.r.st, wd.r.link})
+			line = append(line, wRun{cut, wd.r.st, wd.r.link, wd.r.lk})
 			push()
 			wd.r.text = wd.r.text[len(cut):]
 			ww = runewidth.StringWidth(wd.r.text)
@@ -723,7 +832,11 @@ func wrapRuns(runs []wRun, w int) [][]wRun {
 			if prev.st == wd.r.st {
 				st = prev.st
 			}
-			line = append(line, wRun{" ", st, l})
+			var lk *wLook
+			if prev.lk == wd.r.lk {
+				lk = prev.lk
+			}
+			line = append(line, wRun{" ", st, l, lk})
 		}
 		line = append(line, wd.r)
 		lw += gap + ww
@@ -733,7 +846,7 @@ func wrapRuns(runs []wRun, w int) [][]wRun {
 	for i, l := range out {
 		var m []wRun
 		for _, x := range l {
-			if n := len(m); n > 0 && m[n-1].st == x.st && m[n-1].link == x.link {
+			if n := len(m); n > 0 && m[n-1].st == x.st && m[n-1].link == x.link && m[n-1].lk == x.lk {
 				m[n-1].text += x.text
 				continue
 			}
@@ -853,11 +966,7 @@ func (L *webLayout) paint(i, w, sel int, bg string) string {
 		return b.String()
 	}
 	ln := L.lines[i]
-	pad := ln.pad
-	if pad < 0 {
-		pad = max(0, (w-ln.w)/2)
-	}
-	pad = min(pad, w)
+	pad := ln.linePad(w)
 	b.WriteString(sgr(cText, bg, false, false, false) + strings.Repeat(" ", pad))
 	used := pad
 	for _, x := range ln.runs {
@@ -870,12 +979,29 @@ func (L *webLayout) paint(i, w, sel int, bg string) string {
 		if tw == 0 {
 			continue
 		}
-		if x.st == wsH1 && x.link < 0 {
+		if x.st == wsH1 && x.link < 0 && (x.lk == nil || x.lk.fg == "" && x.lk.bg == "") {
 			b.WriteString(glowText(t, bg))
 		} else {
 			fg, bold, ital, und := webStyleOf(x.st)
+			if x.st == wsH1 {
+				fg, bold = cGlow, true
+			}
 			rbg := bg
-			if x.st == wsCode {
+			if lk := x.lk; lk != nil {
+				if lk.fg != "" {
+					fg = lk.fg
+				}
+				if lk.bg != "" {
+					rbg = lk.bg
+				}
+				if lk.bold != 0 {
+					bold = lk.bold > 0
+				}
+				if lk.ital != 0 {
+					ital = lk.ital > 0
+				}
+			}
+			if x.st == wsCode && rbg == bg {
 				rbg = mixHex(bg, cCurrentLine, 1)
 			}
 			if x.st == wsButton { // a filled pill
@@ -910,11 +1036,7 @@ func (L *webLayout) linkAt(i, x, w int) int {
 		return -1
 	}
 	ln := L.lines[i]
-	pad := ln.pad
-	if pad < 0 {
-		pad = max(0, (w-ln.w)/2)
-	}
-	at := pad
+	at := ln.linePad(w)
 	for _, r := range ln.runs {
 		rw := runewidth.StringWidth(r.text)
 		if x >= at && x < at+rw {
@@ -923,4 +1045,36 @@ func (L *webLayout) linkAt(i, x, w int) int {
 		at += rw
 	}
 	return -1
+}
+
+func firstLook(rs []wRun) *wLook {
+	for _, x := range rs {
+		if x.lk != nil {
+			return x.lk
+		}
+	}
+	return nil
+}
+
+// linePad is the gap on the line's left, drawn w cells wide.
+func (ln wLine) linePad(w int) int {
+	pad := ln.pad
+	if pad < 0 {
+		pad = max(0, (w-ln.w)/2)
+		bw := min(ln.bw, w)
+		switch ln.align {
+		case "left":
+			pad = max(0, (w-bw)/2)
+		case "right":
+			pad = max(0, (w+bw)/2-ln.w)
+		}
+	}
+	return min(pad, w)
+}
+
+func lookAlign(lk *wLook) string {
+	if lk == nil || lk.align == "center" {
+		return ""
+	}
+	return lk.align
 }

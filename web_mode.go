@@ -21,6 +21,7 @@ package main
 //	A page     ↑↓ PgUp PgDn Space scroll · Tab / Shift+Tab links · Enter follow · Backspace or Alt+← back · Alt+→ forward
 //	           [ ] the site's pages · P all pages · E markup · S CSS · A the whole file · N new page · D delete page
 //	           C the CSS beside it · V play the chosen link as a video · R load again · Ctrl+L address · Esc the list
+//	           W edit on the page: no markup or CSS to type (web_page.go, web_look.go)
 //	A video    Alt+P pause · Alt+, Alt+. 10 s back / on · Alt+- Alt+= quieter / louder · Alt+F full screen · Alt+X stop
 
 import (
@@ -84,7 +85,8 @@ type webState struct {
 
 	input   *webInput
 	edit    *webEditor
-	css     bool // the CSS beside the page
+	pe      *webPageEdit // editing on the page (web_page.go)
+	css     bool         // the CSS beside the page
 	cssTop  int
 	delAsk  string // D was pressed once on this page
 	loading string // an address being fetched
@@ -494,6 +496,9 @@ func (m *Model) webCols() (pageW, cssW int) {
 	if w.css && m.width >= 100 && w.doc != nil {
 		cssW = min(60, m.width*2/5)
 	}
+	if w.pe != nil && w.pe.look != nil && w.doc != nil { // the look panel (web_look.go)
+		cssW = max(34, min(48, m.width*2/5))
+	}
 	pageW = m.width - cssW
 	return
 }
@@ -510,9 +515,16 @@ func (m *Model) webLayout() *webLayout {
 		return nil
 	}
 	cw := m.webColW()
+	if w.pe != nil {
+		cw -= 2 // the chosen block's mark takes the left
+	}
 	key := fmt.Sprintf("%s|%d|%d|%d", p.Name, cw, w.doc.ver, currentTheme)
 	if w.doc.lay == nil || w.doc.layFor != key {
-		w.doc.lay = layoutMarkupFor(p.HTML, cw, w.doc.path != "")
+		css := ""
+		if w.doc.path != "" { // a website here: the text view shows its colours (web_css.go)
+			css = w.doc.site.CSS + "\n" + p.CSS
+		}
+		w.doc.lay = layoutMarkupCSS(p.HTML, css, cw, w.doc.path != "")
 		w.doc.layFor = key
 		if w.doc.link >= len(w.doc.lay.links) {
 			w.doc.link = -1
@@ -612,6 +624,11 @@ func (m *Model) webKey(k tea.Key) tea.Cmd {
 	}
 	if w.input != nil {
 		return m.webInputKey(name, k)
+	}
+	if w.pe != nil && w.doc != nil && w.doc.path != "" && name != "alt+o" {
+		if cmd, ok := m.webPageKey(name, k); ok {
+			return cmd // web_page.go
+		}
 	}
 	if cmd, ok := m.webVideoKey(name); ok {
 		return cmd // web_video.go
@@ -769,6 +786,11 @@ func (m *Model) webDocKey(name string, k tea.Key) tea.Cmd {
 		w.cssTop = max(0, w.cssTop-3)
 	case "shift+down", "alt+down":
 		w.cssTop += 3
+	case "w":
+		if editable() {
+			m.webPageOn() // web_page.go
+		}
+		return nil
 	case "e":
 		if editable() {
 			m.webEditMarkup()
@@ -819,7 +841,7 @@ func (m *Model) webDocKey(name string, k tea.Key) tea.Cmd {
 			return m.webFetchCmd(d.addr, false)
 		}
 	case "esc":
-		w.doc = nil
+		w.doc, w.pe = nil, nil
 		m.webScan()
 		return nil
 	default:
@@ -985,6 +1007,10 @@ func (m *Model) webPaste(s string) bool {
 		m.webInputPut(strings.ReplaceAll(s, "\n", " "))
 		return true
 	}
+	if w.pe != nil && w.pe.field != nil {
+		m.webFieldPut(s)
+		return true
+	}
 	return false
 }
 
@@ -1051,6 +1077,9 @@ func (m *Model) webClick(ms tea.Mouse) tea.Cmd {
 			w.sel = i
 		}
 		return nil
+	}
+	if w.pe != nil && w.doc.path != "" && m.webPageClick(ms) {
+		return nil // web_page.go
 	}
 	L := m.webLayout()
 	if L == nil || ms.Y < w.bodyY {
@@ -1245,18 +1274,35 @@ func (m *Model) webDocRows(h int) []string {
 	left := (pw - cw) / 2
 	w.colX, w.colW, w.bodyY = left, cw, textTop+2
 	bh := h - 2
+	total := 0
+	if L != nil {
+		total = len(L.lines)
+	}
+	var all []string // editing on the page: every row, drawn (web_page.go)
+	if L != nil && w.pe != nil && d.path != "" {
+		all = m.webPageAll(L, cw, bg)
+		total = len(all)
+		d.scroll = max(0, min(d.scroll, total-bh+2))
+	}
 	for i := 0; i < bh; i++ {
 		row := d.scroll + i
-		if L == nil {
+		switch {
+		case L == nil:
 			page = append(page, webBlank(pw, bg))
-			continue
+		case all != nil:
+			r := webBlank(cw, bg)
+			if row >= 0 && row < len(all) {
+				r = all[row]
+			}
+			page = append(page, webBlank(left, bg)+r+webBlank(pw-left-cw, bg))
+		default:
+			page = append(page, webBlank(left, bg)+L.paint(row, cw, d.link, bg)+webBlank(pw-left-cw, bg))
 		}
-		page = append(page, webBlank(left, bg)+L.paint(row, cw, d.link, bg)+webBlank(pw-left-cw, bg))
 	}
 	// a thin bar on the right: how far down the page is
-	if L != nil && len(L.lines) > bh && pw > 2 {
-		top := d.scroll * bh / max(1, len(L.lines))
-		size := max(1, bh*bh/max(1, len(L.lines)))
+	if L != nil && total > bh && pw > 2 {
+		top := d.scroll * bh / max(1, total)
+		size := max(1, bh*bh/max(1, total))
 		for i := 0; i < bh; i++ {
 			ch, fg := "│", cGutterLine
 			if i >= top && i < top+size {
@@ -1269,7 +1315,12 @@ func (m *Model) webDocRows(h int) []string {
 	if cssW == 0 {
 		return page
 	}
-	panel := m.webCSSPanel(cssW, h)
+	var panel []string
+	if w.pe != nil && w.pe.look != nil {
+		panel = m.webLookPanel(cssW, h) // web_look.go
+	} else {
+		panel = m.webCSSPanel(cssW, h)
+	}
 	for i := range page {
 		page[i] += panel[i]
 	}
@@ -1363,10 +1414,12 @@ func (m *Model) webBar() string {
 	switch {
 	case w != nil && w.edit != nil:
 		sets = [][]string{{"Esc save & close", "Tab Emmet", "Ctrl+T add a part", "Ctrl+S save", "Ctrl+Z undo", "Ctrl+Y redo", "Ctrl+F find", "Alt+J centre / left"}, {"Esc close", "Tab Emmet", "Ctrl+T add", "Ctrl+S save", "Ctrl+Z undo"}}
+	case w != nil && w.doc != nil && w.pe != nil && w.doc.path != "":
+		sets = m.webPageSets() // web_page.go
 	case w != nil && w.doc != nil && w.video != nil:
 		sets = [][]string{{"Alt+P pause", "Alt+, back 10 s", "Alt+. on 10 s", "Alt+- quieter", "Alt+= louder", "Alt+F full screen", "Alt+X stop", "Tab links", "Enter follow"}, {"Alt+P pause", "Alt+, Alt+. seek", "Alt+X stop", "Tab links"}}
 	case w != nil && w.doc != nil && w.doc.path != "":
-		sets = [][]string{{"Tab links", "Enter follow", "Alt+L link to a page", "← → pages", "Alt+O browser", "Backspace back", "P all pages", "T rename page", "E markup", "S CSS", "A whole file", "N new page", "D delete page", "C CSS beside", "Ctrl+L address"}, {"Tab links", "Enter follow", "Alt+L link", "← → pages", "E markup", "S CSS", "A whole file", "N page"}, {"Tab", "Enter", "Alt+L", "← →", "E", "S", "A", "N"}}
+		sets = [][]string{{"W edit on the page", "Tab links", "Enter follow", "Alt+L link to a page", "← → pages", "Alt+O browser", "Backspace back", "P all pages", "T rename page", "E markup", "S CSS", "A whole file", "N new page", "D delete page", "C CSS beside", "Ctrl+L address"}, {"W edit on the page", "Tab links", "Enter follow", "Alt+L link", "← → pages", "E markup", "S CSS", "N page"}, {"W edit", "Tab", "Enter", "Alt+L", "← →", "E", "S", "N"}}
 	case w != nil && w.doc != nil:
 		sets = [][]string{{"Tab links", "Enter follow", "Alt+O browser", "V play as video", "Backspace back", "Alt+→ forward", "R load again", "C CSS beside", "Ctrl+L address", "Esc websites"}, {"Tab links", "Enter follow", "Backspace back", "Ctrl+L address"}}
 	default:
@@ -1393,6 +1446,8 @@ var webHelp = helpGroup{"Web mode", false, []helpLine{
 	{"A site's pages", "← → or [ ] previous / next page (when no editor or address line is open) · P all the pages · a link to another page just switches to it · each page has a name (shown at the top); T renames it, and every link to it follows"},
 	{"Alt + O", "open the website in the computer's web browser, at the page showing now (its web pages are written again first, so they hold every change); a page from the internet: its address; in the list: the chosen website"},
 	{"Link mode", "Alt + L on the chosen link, button or picture (Tab chooses it; on a website you can edit, buttons and pictures with no page yet can be chosen too): choose the page it goes to. Chosen with Enter or a click, it opens that page; on the web pages written out too. Any element given a page this way is a link"},
+	{"W: edit on the page", "no markup or CSS to type: ↑↓ or Tab choose a block (heading, paragraph, list item, picture, button …; a click chooses one too) · Enter, typing, or a click on the chosen block changes its words right there (**bold** *slanted* `code` [words](page) · Ctrl + B / I bold / slanted · Ctrl + K links words to a page · Alt + Enter a new line · Enter keeps · Esc as it was) · Ctrl + T adds a block under it · Alt + ↑↓ moves it · Delete twice takes it out · Alt + K makes it a heading, paragraph or quote · Alt + E its markup · Alt + L the page its button goes to · Ctrl + Z / Y undo / redo · Esc done"},
+	{"Alt + S: the look panel", "the chosen block's look, picked from lists with ← → (↑↓ choose a line, a click on a line's value changes it): words colour, background, size, weight, slant, lining up, font, space inside and round it, corners, border, width, shadow. The top line says what it changes: just this one, every one like it on this page, or on every page. Alt + G: the whole site's look (page colour, words colour, font, size, width). Colours, weight, slant and lining up show in the text view; the rest in the web browser (Alt + O)"},
 	{"Editing", "E the page's markup (HTML) · S the CSS (the site's and this page's own, as one text) · A the whole .website file · N a new page · D twice deletes the page. Everything is saved and the web pages beside it written again"},
 	{"In the editor", "sy's own text editor: every Text mode key (Shift highlights, Ctrl + C / X / V, Ctrl + Z / Y, Alt + Shift + arrows move lines, Ctrl + F find …) · Ctrl + S save · Esc save and close (with words highlighted: let go first). Its lines are centred; Alt + J puts them on the left and back"},
 	{"Emmet", "Tab expands an abbreviation: ul>li*3, nav>a*4, table>tr*3>td*2 in the markup, m10 or df in the CSS · Ctrl + E wraps the highlighted words · tags close and rename themselves · Alt + W Emmet's actions"},
