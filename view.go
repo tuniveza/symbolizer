@@ -69,6 +69,17 @@ func (m *Model) View() tea.View {
 		sb.WriteString(paintRow(m.readStatus(), m.height-2, m.width))
 		sb.WriteByte('\n')
 		sb.WriteString(m.bottomLine())
+	case m.inWeb():
+		sb.WriteString(paintRow(m.topPanel(), 0, m.width))
+		sb.WriteByte('\n')
+		sb.WriteString(paintRow(m.tabBar(), 1, m.width))
+		sb.WriteByte('\n')
+		m.webRows(&sb) // web_mode.go
+		sb.WriteString(paintRow(m.webBar(), m.height-3, m.width))
+		sb.WriteByte('\n')
+		sb.WriteString(paintRow(m.webStatus(), m.height-2, m.width))
+		sb.WriteByte('\n')
+		sb.WriteString(m.bottomLine())
 	case m.inDesign():
 		sb.WriteString(paintRow(m.topPanel(), 0, m.width))
 		sb.WriteByte('\n')
@@ -168,6 +179,9 @@ func (m *Model) View() tea.View {
 	if m.showTree && m.tree != nil && !m.help && m.picker == nil {
 		content = m.overlay(content, m.fileManagerBox())
 	}
+	if m.inWeb() && m.web != nil && m.web.edit != nil && !m.help && m.picker == nil && !m.modesOpen {
+		content = m.overlay(content, m.webEditBox()) // web_edit.go
+	}
 	if m.themeOpen {
 		content = m.overlay(content, m.themesBox())
 	}
@@ -177,7 +191,10 @@ func (m *Model) View() tea.View {
 	if m.learn != nil {
 		content = m.overlay(content, m.learnBox()) // learn.go
 	}
-	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !m.inRead() && !(m.read != nil && m.read.panel && m.read.focus) && !(m.treeFocus && m.showTree) {
+	if m.inStamp() && m.stamp != nil && m.stamp.menu && !m.help && m.picker == nil && !m.stampTableOn() {
+		content = m.stampMenuOverlay(content) // the Ctrl+T panel (stamp_point.go)
+	}
+	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !m.inRead() && !m.inWeb() && !(m.read != nil && m.read.panel && m.read.focus) && !(m.treeFocus && m.showTree) {
 		content = m.overlaySuggest(content) // suggest.go
 	}
 	if m.micro.open && !m.help && m.picker == nil {
@@ -199,7 +216,7 @@ func (m *Model) View() tea.View {
 	v.ForegroundColor = hex(cText)
 	name := m.tabName(m.cur) + " — Symbolizer"
 	v.WindowTitle = name
-	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && modes[m.mode].ready && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !m.inRead() && !(m.read != nil && m.read.panel && m.read.focus && m.mode == 0 && m.prompt == pNone) && !(m.treeFocus && m.showTree && m.prompt == pNone) {
+	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && modes[m.mode].ready && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !m.inRead() && !m.inWeb() && !(m.read != nil && m.read.panel && m.read.focus && m.mode == 0 && m.prompt == pNone) && !(m.treeFocus && m.showTree && m.prompt == pNone) {
 		v.Cursor = m.cursor()
 	}
 	return v
@@ -450,9 +467,17 @@ func (m *Model) drawText(sb *strings.Builder) {
 	numFmt := fmt.Sprintf(" %%%dd ", gw-2-fw)
 	blankGutter := strings.Repeat(" ", gw-fw)
 
+	pastEnd := false
 	for _, v := range m.screenRows() {
 		tw := fullTW
 		r := v.r
+		if r >= len(b.Lines) && fw > 0 && !pastEnd && m.stampRole(r) == frBottom {
+			pastEnd = true // the last area's frame closes on the first row past the end (stamp_look.go)
+			sb.WriteString(sgr(cGutterLine, cBG, false, false, false) + blankGutter)
+			sb.WriteString(m.stampEdgeLeft(r, cBG))
+			m.stampBottom(sb, r, tw, cBG)
+			continue
+		}
 		if r >= len(b.Lines) {
 			sb.WriteString(sgr(cGutterLine, cBG, false, false, false))
 			sb.WriteString(blankGutter)

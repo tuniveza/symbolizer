@@ -13,12 +13,13 @@
 
 Write and code · keep a diary · design rooms · draw<br>
 read your PDFs · stamp pages into books<br>
+build websites by pointing at them<br>
 make programs from plain English
 
 Embers on charcoal.<br>
 It saves by itself.
 
-[Install](#-install) · [Keys](#-keys) · [Modes](#-modes) · [Stamper](#-stamper) · [Brick](#-brick) · [Design](#-design) · [More](#-more)
+[Install](#-install) · [Keys](#-keys) · [Modes](#-modes) · [Stamper](#-stamper) · [Web](#-web) · [Brick](#-brick) · [Design](#-design) · [More](#-more)
 
 <br>
 
@@ -47,6 +48,7 @@ sy --new           a new session        sy -t        every text file here, as ta
 sy diary           Diary                sy manager   Manager
 sy brick           Brick                sy design    Design
 sy draw            Draw                 sy book.stamped   Stamper
+sy web             Web: your websites
 ```
 
 **F1** shows every key · **Alt&nbsp;+&nbsp;Q** quits · nothing is ever unsaved
@@ -132,6 +134,11 @@ Then stamp titles, text blocks, tables, diagrams and footers.\
 The stamps turn into codex pages.\
 [See below](#-stamper).
 
+**◈ Web**\
+A textual web browser for your own websites and the internet.\
+Edit any page right on the page: no HTML or CSS to type.\
+[See below](#-web).
+
 <div align="center">
 <img src="docs/media/diary.gif" alt="Diary pages turned one by one, the all-pages view, a new page written, then the modes box" width="880">
 </div>
@@ -153,9 +160,17 @@ The stamps turn into finished **codex pages**.
 |:---:|:---|
 | **Alt&nbsp;+&nbsp;1&nbsp;…&nbsp;5** | ◆ title · ¶ text · ╬ table · ◇ diagram · ▁ footer |
 | **Alt&nbsp;+&nbsp;0** | take the stamp off |
-| **Ctrl&nbsp;+&nbsp;T** | the stamp menu |
+| **Ctrl&nbsp;+&nbsp;T** | the stamp panel: a small drawing of every frame, to pick from |
 | **Alt&nbsp;+&nbsp;Shift&nbsp;+&nbsp;A** | stamp the rest: titles, text blocks and footers |
 | **Alt&nbsp;+&nbsp;Shift&nbsp;+&nbsp;C** | make the codex, or update it |
+| **Alt&nbsp;+&nbsp;Shift&nbsp;+&nbsp;W** | make a one-page website of it |
+
+**Stamp by pointing**\
+The toolbar under the text holds every stamp, each in its own colour.\
+**Click** one to stamp the paragraph you are in.\
+Highlight some lines first, and the stamp covers exactly those lines.\
+**Drag** a frame's top or bottom edge to make its area bigger or smaller.\
+Every click and drag is one **Ctrl&nbsp;+&nbsp;Z**.
 
 Stamping the rest follows three rules.\
 Each page starts with a title.\
@@ -173,6 +188,48 @@ Type in a cell, and **Tab** to the next one.\
 Stamps are plain lines in the file, like `◆ title`.\
 So a `.stamped` file is still a text file.\
 Opening a `.stamped` file starts Stamper by itself.
+
+<br>
+
+## ✦ Web
+
+A textual web browser, in ember colours.\
+Your websites live in `~/web`, each one a single `.website` file.\
+Pages from the internet open here too, as calm centred text.
+
+<div align="center">
+<img src="docs/media/web.gif" alt="Web mode: a website's page edited on the page. A paragraph chosen and its words typed in place, its colour picked in the look panel, a heading added under it and moved up" width="880">
+</div>
+
+**Edit on the page**\
+Press **W** on any page of your site.\
+**↑&nbsp;↓** choose a block: a heading, a paragraph, a picture, a button.\
+Type, and its words change right there.\
+`**bold**`, `*slanted*` and `[words](page)` are all the markup you need.
+
+| Key | |
+|:---:|:---|
+| **W** | edit on the page |
+| **Enter**, or just type | change the chosen block's words |
+| **Alt&nbsp;+&nbsp;S** | its look: colours, size, font, spacing, corners, border, width, shadow |
+| **Alt&nbsp;+&nbsp;G** | the whole site's look |
+| **Ctrl&nbsp;+&nbsp;T** | add a block: a heading, words, a button to a page, a card, a table … |
+| **Alt&nbsp;+&nbsp;↑&nbsp;↓** | move it up or down |
+| **Alt&nbsp;+&nbsp;K** | make it a heading, a paragraph or a quote |
+| **Delete** | take it out (press twice) |
+| **Ctrl&nbsp;+&nbsp;Z** | undo |
+
+The **look panel** lists every choice; **←&nbsp;→** pick one.\
+Change just this block, every block like it on the page, or on every page.\
+Colours show in sy at once.\
+Sizes, fonts and spacing show in your browser: **Alt&nbsp;+&nbsp;O**.\
+sy writes the HTML and CSS for you, and touches nothing else.
+
+**The code is there when you want it**\
+**E** opens the page's HTML and **S** its CSS, in sy's own editor with Emmet.\
+**Alt&nbsp;+&nbsp;L** sends a button or a picture to another page of the site.\
+**Alt&nbsp;+&nbsp;Shift&nbsp;+&nbsp;W** in Text mode or Stamper makes any file a one-page website.\
+Videos play in a small floating window over sy.
 
 <br>
 
@@ -194,7 +251,7 @@ In Brick mode, every word is coloured by what brick reads it as.
 | **Alt&nbsp;+&nbsp;C** | check every line again |
 | **Alt&nbsp;+&nbsp;P** | pick one of the brain's fixes (**Esc** goes back) |
 | **Alt&nbsp;+&nbsp;B** | the builder: the program as blocks.<br>Its tray holds only the bricks that fit. |
-| **Alt,&nbsp;Alt,&nbsp;B** | tap Left Alt twice, then B: brick mode from any mode |
+| **Alt,&nbsp;Alt,&nbsp;B** | tap Left Alt twice, then B: back to Design mode, from any mode |
 | **F12** | brick learning on or off, in any mode |
 
 A panel under the text shows the brain's reading of each line, live:
@@ -250,6 +307,8 @@ It also holds cabinets, drawers, racks, boards and boxes.
 - **Alt&nbsp;+&nbsp;N** places a new thing, and **drag** moves it.
 - **X&nbsp;X** deletes, and **Ctrl&nbsp;+&nbsp;Z** undoes.
 - **Arrows** jump between things, and **Tab** writes in one.
+- In a container, **Tab** steps through its parts.
+- **Q** closes the chosen container: drawers slide in, doors and lids shut.
 - **Drop files** from your file manager onto the board.
 - Every room has **4 walls** and a **floor**, each a board of its own.
 - **AltGr&nbsp;+&nbsp;R** turns to the next wall.

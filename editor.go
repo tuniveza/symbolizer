@@ -127,14 +127,15 @@ type Model struct {
 	paneDraw    *rect // the panel being drawn now
 
 	// tab switch mode (tabmode.go)
-	tabMode     bool
-	tabModeFrom int
-	altTap      bool      // Left Alt is down with no other key yet (a tap ends tab mode)
-	altTapAt    time.Time // when Left Alt was last tapped on its own (twice quickly arms altAltAt)
-	altAltAt    time.Time // Alt was tapped twice: a B straight after switches to brick mode (tabmode.go)
-	tabDownAt   time.Time // when Down was last pressed in tab mode (twice quickly chooses)
-	tabDownFrom int       // the tab chosen before that Down
-	eatEnterAt  time.Time // Enter chose a tab: a quick second Enter is not typed
+	tabMode       bool
+	tabModeFrom   int
+	altTap        bool      // Left Alt is down with no other key yet (a tap ends tab mode)
+	altTapAt      time.Time // when Left Alt was last tapped on its own (twice quickly arms altAltAt)
+	altAltAt      time.Time // Alt was tapped twice: a B straight after goes back to Design mode (tabmode.go)
+	designBackSel int       // the structure Design last opened another mode or file from, or -1 (tabmode.go)
+	tabDownAt     time.Time // when Down was last pressed in tab mode (twice quickly chooses)
+	tabDownFrom   int       // the tab chosen before that Down
+	eatEnterAt    time.Time // Enter chose a tab: a quick second Enter is not typed
 
 	// what was last written to the last-open file (lastopen.go)
 	lastOpen struct {
@@ -184,6 +185,8 @@ type Model struct {
 	padView           *padViewer           // design mode: the notepad open over the board (design_notepad.go)
 	codex             *codexState          // Codex mode: the library, the open codex (codex.go)
 	stamp             *stampState          // Stamper mode: the stamps, the table editor (stamp.go)
+	web               *webState            // Web mode: websites, the page showing, its editor, the video (web_mode.go)
+	tidy              tableTidy            // the text table the cursor was in, lined up when it leaves (table_text.go)
 	draw              *drawState           // Draw mode: the start screen, the drawing or note open (draw.go)
 	house             *houseFile           // design mode: the rooms and floors (design_rooms.go)
 	rooms             map[int]*designState // the rooms been in or made this time, by ID (the one you are in is design)
@@ -291,7 +294,16 @@ func (m *Model) Init() tea.Cmd {
 	if m.inRead() {
 		mgr = tea.Batch(mgr, m.enterRead()) // started as sy read
 	}
-	if m.inStamp() {
+	if m.inWeb() {
+		mgr = tea.Batch(mgr, m.enterWeb()) // started as sy web
+	}
+	if sitePath(m.buf.Path) && fileExists(m.buf.Path) { // sy file.website: Web mode, whatever mode sy was in (web_mode.go)
+		if m.inWeb() {
+			m.webOpenFile(m.buf.Path, true)
+		} else {
+			mgr = tea.Batch(mgr, m.webOpenedFile(m.buf.Path))
+		}
+	} else if m.inStamp() {
 		m.enterStamp() // started as sy stamper
 	} else if m.mode == 0 && stampedPath(m.buf.Path) {
 		mgr = tea.Batch(mgr, m.stampOpened()) // sy file.stamped
@@ -348,6 +360,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return m, nil
 	}
 	defer func() {
+		m.tableTidyCheck()                 // a text table the cursor just left is lined up (table_text.go)
 		m.stampTwinIn()                    // in Stamper a text file on screen, however it got there, is its .stamped twin (stamp_sync.go)
 		m.soundCmd()                       // the chiptune on the board, when it is on (design_music.go)
 		if c := m.windowsCmd(); c != nil { // the people in the windows walk on (design_town.go)
@@ -514,6 +527,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case readOutMsg:
 		return m.readGot(msg.out) // read.go
+	case webFetchedMsg:
+		return m.webFetched(msg) // web_mode.go
+	case webVideoTickMsg:
+		return m.webVideoFind(msg) // web_video.go
+	case webVideoEndedMsg:
+		return m.webVideoEnded(msg)
 	case runBuiltMsg:
 		return m.runBuilt(msg) // run_window.go
 	case runEndedMsg:
@@ -555,6 +574,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.inDesign() && !m.help && m.picker == nil {
 			return m.designPaste(msg.Content) // design_paper.go
 		}
+		if m.inWeb() && !m.help && m.picker == nil && m.web != nil && m.web.edit != nil {
+			return m.webEditPaste(msg.Content) // the page editor (web_edit.go)
+		}
+		if m.inWeb() && !m.help && m.picker == nil && m.webPaste(msg.Content) {
+			return nil // the address line or the editor (web_mode.go)
+		}
 		if m.inCodex() && !m.help && m.picker == nil {
 			return m.codexPaste(msg.Content) // codex_keys.go
 		}
@@ -590,7 +615,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil // a modifier on its own does nothing (and keeps the message line)
 		}
 		if cmd, done := m.altAltKey(msg.Key()); done {
-			return cmd // Alt tapped twice, then B: brick mode (tabmode.go)
+			return cmd // Alt tapped twice, then B: back to Design mode (tabmode.go)
 		}
 		if m.undoFolderKey(keyName(msg.Key())) {
 			return nil // Left straight after opening a folder undoes it (session_folder.go)
@@ -684,6 +709,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.inRead() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
 			return m.readKey(msg.Key()) // read.go
 		}
+		if m.inWeb() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
+			return m.webKey(msg.Key()) // web_mode.go
+		}
 		if m.inBrick() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
 			name := keyName(msg.Key())
 			if k := msg.Key(); m.altGr.down && k.Mod == 0 && (k.Code == 'd' || k.Code == 'v') {
@@ -759,6 +787,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.inManager() && msg.Mouse().Y != 0 && !m.help && msg.Mouse().Button == tea.MouseLeft {
 			return m.managerClick(msg.Mouse().X, msg.Mouse().Y)
 		}
+		if m.inWeb() && !m.help && m.prompt == pNone && m.picker == nil && !m.modesOpen && !m.themeOpen && (m.webHere(msg.Mouse().Y) || m.web != nil && m.web.edit != nil) {
+			return m.webClick(msg.Mouse()) // web_mode.go
+		}
 		if m.designMouseHere(msg.Mouse().Y) {
 			return m.designPress(msg.Mouse())
 		}
@@ -767,6 +798,18 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.stampTableHere(msg.Mouse().Y) {
 			return m.stampTablePress(msg.Mouse()) // Stamper's table editor (stamp_table.go)
+		}
+		if m.inStamp() && !m.help && m.prompt == pNone && m.picker == nil && !m.modesOpen && !m.themeOpen && !m.sessionOpen &&
+			m.learn == nil && !m.tabMode && !(m.showTree && m.tree != nil) && !m.stampTableOn() && msg.Mouse().Button == tea.MouseLeft {
+			if m.sp().menu {
+				return m.stampMenuClick(msg.Mouse().Y) // the Ctrl+T panel (stamp_point.go)
+			}
+			if msg.Mouse().Y == m.height-3 {
+				return m.stampBarClick(msg.Mouse().X) // a toolbar button (stamp_bar.go)
+			}
+			if m.stampPress(msg.Mouse()) {
+				return nil // a frame's edge: it can be dragged (stamp_point.go)
+			}
 		}
 		if m.inCodex() && !m.help && m.prompt == pNone && msg.Mouse().Button == tea.MouseLeft &&
 			msg.Mouse().Y >= m.boardTop() && msg.Mouse().Y < m.boardTop()+m.boardH() {
@@ -801,6 +844,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.brick != nil && m.brick.bd.drag != nil {
 			return m.builderMotion(msg.Mouse())
 		}
+		if m.stamp != nil && m.stamp.drag != nil {
+			return m.stampDragMotion(msg.Mouse()) // a frame's edge dragged (stamp_point.go)
+		}
 		if m.inCodex() && m.codex != nil && m.codex.drawing {
 			return m.codexDrag(msg.Mouse()) // drawing with the mouse (codex_keys.go)
 		}
@@ -824,6 +870,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.brick != nil && m.brick.bd.drag != nil {
 			return m.builderRelease(msg.Mouse())
+		}
+		if m.stamp != nil && m.stamp.drag != nil {
+			return m.stampDragEnd() // stamp_point.go
 		}
 		if m.dragMargin != "" {
 			return m.marginRelease()
@@ -861,6 +910,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.stampTableHere(msg.Mouse().Y) {
 			return m.stampTableWheel(n < 0)
+		}
+		if m.inWeb() && !m.modesOpen && m.picker == nil {
+			return m.webWheel(msg.Mouse(), n) // web_mode.go
 		}
 		if m.inCodex() {
 			return m.codexWheel(n < 0)
@@ -947,7 +999,9 @@ func init() {
 		"alt+down":    func(m *Model) tea.Cmd { m.block(1); return nil },
 		"ctrl+home":   func(m *Model) tea.Cmd { m.moveTo(Pos{}, false); return nil },
 		"ctrl+end":    func(m *Model) tea.Cmd { m.moveTo(m.endOfFile(), false); return nil },
-		"alt+shift+s": func(m *Model) tea.Cmd { return m.openLoadList() }, // the sessions list (sessions.go)
+		"alt+shift+s": func(m *Model) tea.Cmd { return m.openLoadList() },  // the sessions list (sessions.go)
+		"alt+shift+w": func(m *Model) tea.Cmd { return m.textToWebsite() }, // the file as a one-page website (site_text.go)
+		"alt+W":       func(m *Model) tea.Cmd { return m.textToWebsite() },
 		"alt+S":       func(m *Model) tea.Cmd { return m.openLoadList() },
 		"alt+o":       func(m *Model) tea.Cmd { return m.openTree(false) },
 		"alt+j":       func(m *Model) tea.Cmd { return m.toggleCentre() },

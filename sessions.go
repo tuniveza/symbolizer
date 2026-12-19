@@ -195,6 +195,7 @@ type pickItem struct {
 type picker struct {
 	title string
 	note  string // the line under the title ("" = the one about sessions)
+	keys  string // the line at the bottom ("" = Up / Down, Enter opens, Esc closes)
 	items []pickItem
 	sel   int
 	top   int
@@ -283,7 +284,7 @@ func (m *Model) drawPicker(sb *strings.Builder) {
 		}
 		lines = append(lines, mark+p.items[i].label)
 	}
-	lines = append(lines, "", stHelpNew.Render("Up / Down chooses.  Enter opens.  Esc closes."))
+	lines = append(lines, "", stHelpNew.Render(cmp.Or(p.keys, "Up / Down chooses.  Enter opens.  Esc closes.")))
 	box := stHelpBox.Width(min(m.width-2, 110)).Render(strings.Join(lines, "\n"))
 	sb.WriteString(lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box,
 		lipgloss.WithWhitespaceStyle(lipgloss.NewStyle().Background(hex(cBG)))))

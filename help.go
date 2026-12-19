@@ -105,6 +105,9 @@ var helpGroups = []helpGroup{
 		{"drag a margin line", "the text sits in a centred column; drag either side's thin line"},
 		{"", "  to make it wider or narrower (remembered)"},
 	}},
+	{"Web page", false, []helpLine{
+		{"Alt + Shift + W", "this file as a one-page website in ~/web (Web mode opens it), its words read for what they are: title, headings, lists, tables, quotes, code and drawings, links, pictures. A program's code: a page of its code; .csv: a table. Again: made again"},
+	}},
 	{"Centred lines", false, []helpLine{
 		{"(prose)", "plain text and Markdown lines sit in the middle, like a page"},
 		{"Alt + J", "centre the lines of this file, or put them back on the left"},
@@ -134,6 +137,8 @@ var helpGroups = []helpGroup{
 		{"  Tab · Enter · Esc", "  header → text → footer · next part (a new line in the text) · done (or Alt tapped twice)"},
 		{"  While writing", "  Text mode's keys, with a cursor: arrows (Ctrl: a letter, Alt: line start / end, a block), Shift highlights, Home · End · Ctrl + A, Ctrl + C · X · V, Backspace · Delete (Ctrl: a word), Ctrl + Z · Y undo the typing, Alt + Shift + arrows, Ctrl + D, Ctrl + K"},
 		{"Drag · its ◢ corner", "move a structure · resize it (double-click one to write in it)"},
+		{"Q", "close the chosen container: what a rack or board opened, then Tab's stepping, then its drawers go in, its doors or lid shut, and it is let go. A notepad over the board closes too. Design mode stays"},
+		{"Tab in a drawer unit", "each drawer Tab reaches (or a thing in it) gets lit, heavy edges, so you can see which drawer is chosen"},
 		{"Middle-drag · wheel", "move the board (left-drag on empty board too) · zoom in and out, toward the pointer"},
 		{"⛓ link on the toolbar", "link mode: click a structure, then each one to attach (click again to detach)"},
 		{"Arrows", "jump the view to the closest structure that way and choose it (held: on to the next one); nothing that way: a step"},
@@ -286,12 +291,13 @@ var helpGroups = []helpGroup{
 		{"Alt + P", "the panel takes the keys: Left / Right pick a fix, Enter writes it in, B bytes of the cursor's line, S save the bits · Esc gives the keys back"},
 		{"The builder's mouse", "click the toolbar (Run, Check, Add, Change, Remove, Bundle, Layout, Text, GPU builder) · click a block to choose it, twice to change its words · drag blocks to move them, drag bricks from the tray to where they go · ⊞ Layout: the window drawn in text: drag its things, click one to give it an action"},
 		{"Alt + B", "the builder: the program as blocks, and a tray of only the bricks that fit there · ↑↓ pick · Enter add (Tab: after, inside, before) · E change its words · Del remove · Shift + ↑↓ choose several, G bundle them into a block of your own · Alt + B the text again · a program with a window shows it live, bottom right, with a text border, and it follows every block · type words in the tray (say hello twice) and brick offers the block it reads them as, then the bricks they point at"},
-		{"Alt, Alt, then B", "tap Left Alt twice, then press B: brick mode, from any mode"},
+		{"Alt, Alt, then B", "tap Left Alt twice, then press B: back to Design mode, at the structure chosen there last (from any other mode)"},
 		{"F12", "brick learning on / off (in every mode)"},
 		{"AltGr + D / V", "brick learns from your diary on / off (it stays on your PC) · the brains' voices on / off"},
 		{"Lines that build", "write hello in red · wait 2 seconds · write goodbye in blue at the bottom · repeat 3 times: write hi"},
 	}},
 	stampHelp, // stamp.go
+	webHelp,   // web_mode.go
 	{"Diary mode", false, []helpLine{
 		{"(chapters)", "a chapter a day; its pages in ~/.local/share/symbolizer/diary"},
 		{"Left / Right", "previous / next page (on into the chapter before or after)"},

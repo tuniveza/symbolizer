@@ -172,6 +172,9 @@ func (m *Model) lineOffset(r int) int {
 	if !m.centred() || m.left > 0 || r < 0 || r >= len(m.buf.Lines) {
 		return 0
 	}
+	if off, ok := m.tableOffset(r); ok {
+		return off // a table's rows share one left edge (table_text.go)
+	}
 	l := m.buf.Lines[r]
 	w := colToX(l, len(l))
 	if tw := m.textWidth(); w < tw-1 {

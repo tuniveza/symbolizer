@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -12,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
 )
 
 // stampTest is Stamper mode on a .stamped file holding text, with its own
@@ -81,8 +83,8 @@ func TestStampByHand(t *testing.T) {
 	// the menu: Ctrl+T then 5
 	m.buf.Cursor = Pos{2, 0}
 	press(m, "ctrl+t")
-	if !strings.Contains(m.msg, "1 ◆ title") {
-		t.Fatalf("menu: %q", m.msg)
+	if !m.sp().menu || !strings.Contains(screenText(m), "S T A M P S") {
+		t.Fatal("Ctrl+T shows the stamp panel")
 	}
 	press(m, "5")
 	if got := m.buf.Text(); got != "Hello there\nsecond line\n▁ footer\n\nmore" {
@@ -223,6 +225,10 @@ func TestStampTableEditor(t *testing.T) {
 func TestStampToCodex(t *testing.T) {
 	m, path := stampTest(t, "◆ title\nThe Sea\n\n¶ text\nWaves come\nand go.\n\n╬ table\n| Fish | Count |\n|---|---|\n| Cod | 3 |\n\n▁ footer\nthe end\n\n◆ title\nTwo\n\n▁ footer\n")
 	press(m, "alt+shift+c")
+	if m.picker == nil || !strings.Contains(ansi.Strip(m.picker.items[0].label), "a new codex") {
+		t.Fatal("Alt+Shift+C should ask which codex, a new one first")
+	}
+	press(m, "enter")
 	id := loadSettings()[stampCodexKey(path)]
 	cf, err := loadCodex(id)
 	if err != nil {
@@ -235,7 +241,7 @@ func TestStampToCodex(t *testing.T) {
 	if p.Layout != stampLayout || len(p.Els) != 4 {
 		t.Fatalf("%+v", p.Els)
 	}
-	if p.Els[0].Head != 1 || p.Els[0].Slot != 0 || p.Els[1].Text != "Waves come and go." || p.Els[1].Slot != 1 ||
+	if p.Els[0].Head != 1 || p.Els[0].Slot != 0 || p.Els[1].Text != "Waves come\nand go." || p.Els[1].Slot != 1 ||
 		!strings.Contains(p.Els[2].Text, keepSpaces("│ Cod  │ 3     │")) || p.Els[3].Text != "the end" || p.Els[3].Slot != 1 || p.Els[3].VAlign != 2 {
 		for _, e := range p.Els {
 			t.Logf("%+v", *e)
@@ -248,6 +254,10 @@ func TestStampToCodex(t *testing.T) {
 	m.buf.Cursor = Pos{1, 0}
 	m.buf.Insert("Big ", "")
 	press(m, "alt+shift+c")
+	if !strings.Contains(ansi.Strip(m.picker.items[0].label), "used last time") {
+		t.Fatalf("the codex used last should be first: %q", ansi.Strip(m.picker.items[0].label))
+	}
+	press(m, "enter")
 	if id2 := loadSettings()[stampCodexKey(path)]; id2 != id {
 		t.Fatalf("again should update the same codex: %s %s", id, id2)
 	}
@@ -319,5 +329,146 @@ func TestStampBar(t *testing.T) {
 	}
 	if !strings.Contains(screenOf(m), "Alt+") && !strings.Contains(screenOf(m), "Ctrl+T") {
 		t.Fatal("the toolbar should be on screen in Stamper")
+	}
+}
+
+// The table editor shows the table in the middle of the screen, across and
+// down, and a click still lands on the cell under it.
+func TestStampTableCentred(t *testing.T) {
+	m, _ := stampTest(t, "")
+	press(m, "alt+3")
+	rows := m.stampTableRows(30)
+	top, at := -1, 0
+	for i, r := range rows {
+		if s := ansi.Strip(r); strings.Contains(s, "╭") {
+			top, at = i, strings.Index(s, "╭")
+			right := len([]rune(s)) - len([]rune(strings.TrimRight(s, " ")))
+			left := runewidth.StringWidth(s[:at])
+			if d := left - right; d < -3 || d > 3 {
+				t.Fatalf("not centred across: %d left, %d right: %q", left, right, s)
+			}
+		}
+	}
+	if top < 8 {
+		t.Fatalf("a short table should sit down in the middle, its top is row %d", top)
+	}
+	var hit stampHit
+	for _, h := range m.stamp.tbl.hits {
+		if h.r == 1 && h.c == 2 {
+			hit = h
+		}
+	}
+	m.stampTablePress(tea.Mouse{X: hit.x0 + 1, Y: hit.y, Button: tea.MouseLeft})
+	if tb := m.stamp.tbl; tb.r != 1 || tb.c != 2 {
+		t.Fatalf("a click on row 1, column 2 chose %d, %d", tb.r, tb.c)
+	}
+}
+
+// Pages go in a codex of choice: its own pages stay, and doing it again
+// replaces only this file's pages, where they were.
+func TestStampIntoChosenCodex(t *testing.T) {
+	m, path := stampTest(t, "◆ title\nOne\n\n▁ footer\n")
+	id, cf, err := createCodex("My Book")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cf.Pages = []*codexPage{{Layout: 1}, {Layout: 1}}
+	saveCodex(id, cf)
+	pick := func() {
+		press(m, "alt+shift+c")
+		if m.picker == nil {
+			t.Fatalf("no list: %s", m.msg)
+		}
+		for i, it := range m.picker.items {
+			if strings.Contains(ansi.Strip(it.label), "My Book") {
+				m.picker.sel = i
+			}
+		}
+		press(m, "enter")
+	}
+	pick()
+	cf, _ = loadCodex(id)
+	if cf.Title != "My Book" || len(cf.Pages) != 3 || cf.Pages[2].From == "" || len(codexList()) != 1 {
+		t.Fatalf("%q %d pages, %d codexes: %s", cf.Title, len(cf.Pages), len(codexList()), m.msg)
+	}
+	if !strings.Contains(m.msg, "page 3 of 3") {
+		t.Fatalf("message %q", m.msg)
+	}
+	cf.Pages = append(cf.Pages, &codexPage{Layout: 1, Turn: 7}) // a page added after
+	saveCodex(id, cf)
+	m.buf.Change(Pos{0, 0}, m.endOfFile(), "◆ title\nBig One\n\n▁ footer\n\n◆ title\nTwo\n\n▁ footer\n", "")
+	pick()
+	cf, _ = loadCodex(id)
+	if len(cf.Pages) != 5 || cf.Pages[4].Turn != 7 || cf.Pages[2].From == "" || cf.Pages[3].From == "" || cf.Title != "My Book" {
+		t.Fatalf("%d pages: %+v %s", len(cf.Pages), cf.Pages, m.msg)
+	}
+	if loadSettings()[stampCodexKey(path)] != id {
+		t.Fatal("the choice should be remembered")
+	}
+}
+
+// Lines stay as written, and a page too long for one codex page carries on
+// over the next ones: nothing is cut off (a long list used to stop after two
+// lines), a table split keeps its header row on top.
+func TestStampCodexNothingCut(t *testing.T) {
+	var list, table []string
+	for i := 1; i <= 60; i++ {
+		list = append(list, fmt.Sprintf("item %d game engine", i))
+		table = append(table, fmt.Sprintf("| row %d | %d |", i, i*i))
+	}
+	m, path := stampTest(t, "◆ title\nDesigns\n\n¶ text\n"+strings.Join(list, "\n")+"\n\n╬ table\n| Name | Square |\n|---|---|\n"+strings.Join(table, "\n")+"\n\n▁ footer\nlast words\n")
+	m.stampPutInCodex("")
+	cf, err := loadCodex(loadSettings()[stampCodexKey(path)])
+	if err != nil {
+		t.Fatal(err)
+	}
+	room := m.stampRoom(cf)
+	var all string
+	heads := 0
+	for i, p := range cf.Pages {
+		if (i == 0) != (p.Layout == stampLayout) {
+			t.Fatalf("page %d layout %d", i+1, p.Layout)
+		}
+		used, max := 0, room.whole
+		if i == 0 {
+			max = room.first
+		}
+		for _, e := range p.Els {
+			if e.Head > 0 {
+				continue
+			}
+			used += stampItem{el: e}.rows(room.w)
+			all += e.Text + "\n"
+			heads += strings.Count(e.Text, "Name")
+		}
+		if used > max {
+			t.Fatalf("page %d takes %d rows, it has %d", i+1, used, max)
+		}
+	}
+	for _, want := range append(list, "row 60", "last words") {
+		if !strings.Contains(all, want+"\n") && !strings.Contains(all, keepSpaces(want)) {
+			t.Fatalf("%q is missing", want)
+		}
+	}
+	if len(cf.Pages) < 4 || heads < 2 {
+		t.Fatalf("%d pages, %d table headers", len(cf.Pages), heads)
+	}
+}
+
+// Every title starts a new page, also without a footer before it, in the
+// codex and in Stamper's page numbers.
+func TestStampTitleStartsPage(t *testing.T) {
+	m, path := stampTest(t, "◆ title\nOne\n\n¶ text\nwords\n\n◆ title\nTwo\n\n▁ footer\nend\n")
+	pages, problem, _ := stampPages(m.buf.Lines)
+	if problem != "" || len(pages) != 2 {
+		t.Fatalf("%d pages, %q", len(pages), problem)
+	}
+	if s := screenOf(m); !strings.Contains(s, "page 2") || !strings.Contains(s, "end of page 2") {
+		t.Fatalf("Stamper should number the second title's page 2:\n%s", s)
+	}
+	m.stampPutInCodex("")
+	cf, _ := loadCodex(loadSettings()[stampCodexKey(path)])
+	if len(cf.Pages) != 2 || cf.Pages[1].Els[0].Text != "Two" {
+		t.Fatalf("%d codex pages", len(cf.Pages))
 	}
 }

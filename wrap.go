@@ -198,6 +198,9 @@ func (m *Model) rowOffset(r, k int) int {
 	}
 	lr := m.rowsOf(r)
 	if m.centred() {
+		if off, ok := m.tableOffset(r); ok && len(lr.start) == 1 {
+			return off // a table's rows share one left edge (table_text.go)
+		}
 		l := m.buf.Lines[r]
 		s, e := lr.start[k], m.rowEnd(lr, r, k)
 		for e > s && k+1 < len(lr.start) && blank(l[e-1]) {

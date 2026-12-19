@@ -653,6 +653,47 @@ func (m *Model) designAltTap() bool {
 	return true
 }
 
+// designQuit is Q in Design mode (the owner asked, 19 Dec 2026: "q key quit
+// the currently selected container … but not sy design mode"). It closes what
+// is open, one step a press: a thing a rack or board opened over the view,
+// then Tab's stepping (the container put back as Tab found it); then the
+// chosen container shuts (a drawer unit's drawers go in, a cabinet's doors
+// and a box's lid close) and is let go. Design mode always stays. A notepad
+// open over the board closes on Q too (design_notepad.go). While writing, Q
+// is a letter.
+func (m *Model) designQuit() {
+	d := m.ds()
+	d.dirty = true
+	if d.opened.active {
+		m.designRackClose()
+		m.say("Closed it. Q again closes the container.")
+		return
+	}
+	if d.sect.on {
+		m.sectionEnd(true)
+		d.editing = partNone
+	}
+	o := d.byID(d.sel)
+	if o == nil {
+		m.say("Nothing chosen to close. Q closes the chosen container; Design mode stays.")
+		return
+	}
+	if isContainer(o.Kind) && o.DrawerOpen {
+		if o.Kind == kDrawer {
+			for i := range drawerCount(o) {
+				setSlotOpen(o, i, false)
+			}
+		}
+		o.DrawerOpen = false
+		d.startOpenAnim(o)
+		if o.Kind == kBox {
+			d.boxPick = boxSel{}
+		}
+	}
+	d.sel = -1
+	m.say("Closed " + octName(o) + ".")
+}
+
 // designEscape is Esc in Design mode.
 func (m *Model) designEscape() {
 	d := m.ds()

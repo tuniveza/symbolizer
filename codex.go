@@ -148,6 +148,7 @@ type codexPage struct {
 	Turn   int        `json:"turn,omitempty"`   // how the page comes in: codexTurns16 (codex_turns.go)
 	Border int        `json:"border,omitempty"` // 0 the codex's page border, 1…16 its own, -1 none
 	Plain  bool       `json:"plain,omitempty"`  // no header or footer on this page
+	From   string     `json:"from,omitempty"`   // the .stamped file that made it (stamp.go): doing it again replaces it
 }
 
 type codexFile struct {

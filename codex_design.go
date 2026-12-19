@@ -89,6 +89,7 @@ func (m *Model) codexFromDesign(o *dOct, edit bool) tea.Cmd {
 	}
 	d := m.ds()
 	d.save()
+	m.designBackSel = o.ID // Alt, Alt, B comes back to it (tabmode.go)
 	cmd := m.setMode(codexMode)
 	c := m.cx()
 	if !m.codexOpen(id, edit) {

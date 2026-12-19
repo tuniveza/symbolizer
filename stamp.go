@@ -13,8 +13,8 @@ package main
 // only the paragraph right under its stamp (a blank line right under it: it
 // is empty); a text block or diagram owns everything up to the next stamp.
 //
-// A page starts with a title and ends with a footer (it may be empty), so a
-// footer is what ends a page. Ctrl+T opens the stamp menu (A there, or Alt+Shift+A,
+// A page starts with a title; a footer (it may be empty) or the next title
+// ends it, and the last page needs a footer. Ctrl+T opens the stamp menu (A there, or Alt+Shift+A,
 // stamps the rest: each page's first paragraph a title, every other
 // paragraph a text block, and an empty footer on a last page without one).
 // Tables and diagrams are never stamped by guessing: they are asked for.
@@ -26,15 +26,24 @@ package main
 // The keys (stampKey):
 //
 //	Alt+1 title · Alt+2 text · Alt+3 table (on a table: edit it) · Alt+4 diagram · Alt+5 footer · Alt+0 unstamp
-//	Ctrl+T the stamp menu · Alt+Shift+A stamp the rest · Alt+Shift+C make the codex
+//	Ctrl+T the stamp panel · Alt+Shift+A stamp the rest · Alt+Shift+C make the codex
+//	Alt+Shift+W make a web page (site_out.go)
 //
 // No function keys: they are hard to reach on a laptop (the user asked, 12 Dec 2026).
+//
+// By pointing (the owner asked, 19 Dec 2026, for stamping that is "more
+// textual graphical"; stamp_point.go, stamp_bar.go):
+//
+//	the toolbar   every stamp a button in its colour: a click stamps the paragraph, or the highlighted lines
+//	Ctrl+T        a panel with a drawing of every frame; a key or a click on a row chooses
+//	drag a frame  its top (the stamp line) moves where the area starts; its bottom where it ends
 //
 // The table editor is in stamp_table.go. Diagrams will come from Draw mode.
 
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -153,8 +162,12 @@ type stampState struct {
 	roles []int8 // each line: its place in its area's frame (stamp_look.go)
 	trole []int8 // each line of a table: 1 its header row, 2 the line under it, 3 a row
 	tab   []int  // each line of a table (and its stamp and closing line): the table's first row
-	menu  bool   // Ctrl+T: the next key is a choice from the stamp menu
+	menu  bool   // Ctrl+T: the next key is a choice from the stamp menu (its panel: stamp_point.go)
 	tbl   *stampTable
+
+	barHits  []stampBarHit  // the toolbar's buttons (stamp_bar.go)
+	menuHits []stampMenuHit // the menu panel's rows, on screen (stamp_point.go)
+	drag     *stampDrag     // a frame's edge being dragged (stamp_point.go)
 }
 
 func (m *Model) sp() *stampState {
@@ -167,18 +180,18 @@ func (m *Model) sp() *stampState {
 // stampLook brings kinds, marks and pages up to date with the text.
 func (m *Model) stampLook() *stampState {
 	s := m.sp()
-	if s.v == m.buf.Version() && len(s.kinds) == len(m.buf.Lines) {
+	if s.v == m.buf.Version() && len(s.kinds) == len(m.buf.Lines)+1 {
 		return s
 	}
 	lines := m.buf.Lines
 	s.v = m.buf.Version()
-	s.kinds = make([]int8, len(lines))
+	s.kinds = make([]int8, len(lines)+1) // one more: the row past the end, where the last area's frame closes (stamp_look.go)
 	s.marks = make([]bool, len(lines))
 	s.pages = make([]int, len(lines))
 	for i := range s.kinds {
 		s.kinds[i] = -1
 	}
-	page, ended := 1, false
+	page, ended, titled := 1, false, false
 	areas := stampAreas(lines)
 	ai := 0
 	for r := range lines {
@@ -186,9 +199,13 @@ func (m *Model) stampLook() *stampState {
 			ai++
 		}
 		if ai < len(areas) && areas[ai].marker == r {
-			if ended {
+			k := areas[ai].kind
+			if ended || k == skTitle && titled { // a footer ended the page, or a new title starts one
 				page++
-				ended = false
+				ended, titled = false, false
+			}
+			if k == skTitle {
+				titled = true
 			}
 			s.marks[r] = true
 			s.kinds[r] = int8(areas[ai].kind)
@@ -235,8 +252,6 @@ func (m *Model) stampNotHere() {
 
 // ---- keys ----------------------------------------------------------------------------
 
-const stampMenuWords = "Stamp:  1 ◆ title · 2 ¶ text · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer · 0 unstamp · A stamp the rest · C make the codex · Esc nothing"
-
 func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 	s := m.sp()
 	if s.tbl != nil {
@@ -259,14 +274,18 @@ func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 			return m.stampRest(), true
 		case "c":
 			return m.stampToCodex(), true
+		case "w":
+			return m.stampToWebsite(), true // site_out.go
 		}
-		m.say("Nothing stamped.")
+		if name != "esc" {
+			m.say("Nothing stamped.")
+		}
 		return nil, true
 	}
 	switch name {
 	case "ctrl+t":
-		s.menu = true
-		m.say(stampMenuWords)
+		s.menu = true // the panel shows (stamp_point.go)
+		m.msg = ""
 		return nil, true
 	case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5":
 		return m.stampHere(int(name[4] - '1')), true
@@ -276,8 +295,107 @@ func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 		return m.stampRest(), true
 	case "alt+shift+c":
 		return m.stampToCodex(), true
+	case "alt+shift+w":
+		return m.stampToWebsite(), true // site_out.go
+	case "tab", "shift+tab":
+		if m.stampFileOK() {
+			return m.stampStep(name == "tab"), true
+		}
 	}
 	return nil, false
+}
+
+// stampElem is one element of the page: a stamped area (its stamp line and
+// the lines it holds) or a paragraph not stamped yet.
+type stampElem struct {
+	from, to int // its lines, to not included
+	at       int // where Tab puts the cursor: its first line of words
+	kind     int // -1: not stamped
+}
+
+func stampElems(lines [][]rune) []stampElem {
+	var out []stampElem
+	taken := make([]bool, len(lines))
+	for _, a := range stampAreas(lines) {
+		from, to := a.own(lines)
+		at := a.marker
+		if to > from {
+			at = from
+		}
+		end := max(to, a.marker+1)
+		for r := a.marker; r < end; r++ {
+			taken[r] = true
+		}
+		out = append(out, stampElem{a.marker, end, at, a.kind})
+	}
+	for r := 0; r < len(lines); r++ {
+		if taken[r] || blankLine(lines[r]) {
+			continue
+		}
+		e := stampElem{from: r, at: r, kind: -1}
+		for r < len(lines) && !taken[r] && !blankLine(lines[r]) {
+			r++
+		}
+		e.to = r
+		out = append(out, e)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].from < out[j].from })
+	return out
+}
+
+// stampStep is Tab / Shift+Tab in Stamper: the cursor goes to the start of
+// the next / previous element (the owner asked, 14 Dec 2026), round at the ends.
+func (m *Model) stampStep(next bool) tea.Cmd {
+	b := m.buf
+	els := stampElems(b.Lines)
+	if len(els) == 0 {
+		m.say("Nothing on the page yet to go to.")
+		return nil
+	}
+	r := b.Cursor.Row
+	in := -1 // the element the cursor is in
+	for i, e := range els {
+		if r >= e.from && r < e.to {
+			in = i
+		}
+	}
+	go_ := -1
+	if next {
+		for i, e := range els {
+			if e.from > r && i != in {
+				go_ = i
+				break
+			}
+		}
+		if go_ < 0 {
+			go_ = 0
+		}
+	} else {
+		start := r
+		if in >= 0 {
+			start = els[in].from
+		}
+		for i := len(els) - 1; i >= 0; i-- {
+			if els[i].from < start {
+				go_ = i
+				break
+			}
+		}
+		if go_ < 0 {
+			go_ = len(els) - 1
+		}
+	}
+	e := els[go_]
+	b.ClearSelect()
+	b.Cursor, b.WantCol = Pos{e.at, 0}, -1
+	m.ensureVisible()
+	what := "not stamped"
+	if e.kind >= 0 {
+		k := stampKinds[e.kind]
+		what = k.sym + " " + k.name
+	}
+	m.say(fmt.Sprintf("%s · %d of %d · Tab next, Shift+Tab back", what, go_+1, len(els)))
+	return nil
 }
 
 // stampTarget: the area the cursor is in (-1: none), and the first line of
@@ -316,6 +434,9 @@ func (m *Model) stampHere(kind int) tea.Cmd {
 		return nil
 	}
 	b := m.buf
+	if from, to, ok := m.stampSelLines(); ok {
+		return m.stampLines(kind, from, to) // exactly the highlighted lines (stamp_point.go)
+	}
 	_, r := m.stampTarget()
 	at := -1 // a stamp to change
 	if _, ok := stampMarker(b.Lines[r]); ok {
@@ -491,6 +612,9 @@ func stampPages(lines [][]rune) (pages []stampPage, problem string, at int) {
 	}
 	var cur *stampPage
 	for _, a := range areas {
+		if a.kind == skTitle {
+			cur = nil // every title starts a new page (the owner said yes, 14 Dec 2026)
+		}
 		if cur == nil {
 			if a.kind != skTitle {
 				return nil, fmt.Sprintf("Page %d starts with a %s (line %d). Every page starts with a title: Alt+1.", len(pages)+1, stampKinds[a.kind].name, a.marker+1), a.marker
@@ -510,26 +634,21 @@ func stampPages(lines [][]rune) (pages []stampPage, problem string, at int) {
 	return pages, "", 0
 }
 
-// stampWords is an area's words: a paragraph's lines joined into one line,
-// paragraphs a blank line apart.
+// stampWords is an area's words, line by line as they are written (the
+// owner's lists stay lists), at most one blank line between paragraphs.
 func stampWords(lines [][]rune, from, to int) string {
-	var paras []string
-	var cur []string
+	var out []string
 	for r := from; r < to; r++ {
 		l := strings.TrimSpace(string(lines[r]))
-		if l == "" {
-			if len(cur) > 0 {
-				paras = append(paras, strings.Join(cur, " "))
-				cur = nil
-			}
+		if l == "" && (len(out) == 0 || out[len(out)-1] == "") {
 			continue
 		}
-		cur = append(cur, l)
+		out = append(out, l)
 	}
-	if len(cur) > 0 {
-		paras = append(paras, strings.Join(cur, " "))
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
 	}
-	return strings.Join(paras, "\n\n")
+	return strings.Join(out, "\n")
 }
 
 // ---- the codex ---------------------------------------------------------------------------
@@ -559,7 +678,10 @@ func stampCodexKey(path string) string {
 	return "stamped-codex " + strings.ReplaceAll(path, "=", "%3D")
 }
 
-// stampToCodex: Alt+Shift+C, or C in the menu.
+// stampToCodex: Alt+Shift+C, or C in the menu. It asks which codex the
+// pages go in (the owner asked, 14 Dec 2026: "ask to be a page in a codex of
+// choice"): a new one, or any codex there is. The one used last for this
+// file is first.
 func (m *Model) stampToCodex() tea.Cmd {
 	if !m.stampFileOK() {
 		m.stampNotHere()
@@ -573,40 +695,130 @@ func (m *Model) stampToCodex() tea.Cmd {
 		return nil
 	}
 	m.saveNow()
-	lines := m.buf.Lines
-	tf, tt := pages[0].areas[0].own(lines)
-	title := stampWords(lines, tf, tt)
-	title = strings.ReplaceAll(title, "\n\n", " ")
-	key := stampCodexKey(m.buf.Path)
-	id := loadSettings()[key]
-	var cf *codexFile
-	if id != "" {
-		if old, err := loadCodex(id); err == nil {
-			cf = old
-		}
+	title := stampCodexTitle(m.buf.Lines, pages)
+	last := loadSettings()[stampCodexKey(m.buf.Path)]
+	n := plural(len(pages), "page")
+	p := &picker{
+		title: "Which codex should these pages go in?",
+		note:  n + " from " + filepath.Base(m.buf.Path) + ". A codex keeps its other pages; doing it again replaces only the pages this file put there.",
+		keys:  "Up / Down chooses.  Enter puts the pages there.  Esc: nothing.",
 	}
-	again := cf != nil
-	if cf == nil {
+	put := func(id string) func(m *Model) tea.Cmd {
+		return func(m *Model) tea.Cmd { return m.stampPutInCodex(id) }
+	}
+	newItem := pickItem{
+		label: stHelpKey.Render("+ ") + stHelpText.Render("a new codex: “"+title+"”"),
+		open:  put(""),
+	}
+	var rest []pickItem
+	var lastItem *pickItem
+	for _, e := range codexList() {
+		label := stHelpKey.Render("◇ ") + stHelpText.Render("“"+e.title+"”") + stHelpNew.Render("  ·  "+plural(e.pages, "page")+"  ·  changed "+when(e.at))
+		it := pickItem{label: label, open: put(e.id)}
+		if e.id == last {
+			it.label += stModified.Background(hex(cBG)).Render("  ·  used last time")
+			lastItem = &it
+			continue
+		}
+		rest = append(rest, it)
+	}
+	if lastItem != nil {
+		p.items = append(p.items, *lastItem)
+	}
+	p.items = append(p.items, newItem)
+	p.items = append(p.items, rest...)
+	m.picker = p
+	return nil
+}
+
+// stampCodexTitle is the first title's words: a new codex's name.
+func stampCodexTitle(lines [][]rune, pages []stampPage) string {
+	tf, tt := pages[0].areas[0].own(lines)
+	return strings.Join(strings.Fields(stampWords(lines, tf, tt)), " ") // a codex's name: one line
+}
+
+// stampPutInCodex makes the stamped pages and puts them in codex id ("": a
+// new codex). Pages this file put there before are replaced, where they
+// were; the codex's other pages stay as they are.
+func (m *Model) stampPutInCodex(id string) tea.Cmd {
+	pages, problem, at := stampPages(m.buf.Lines)
+	if problem != "" {
+		m.buf.Cursor = m.buf.Clamp(Pos{at, 0})
+		m.ensureVisible()
+		m.sayErr(problem)
+		return nil
+	}
+	m.saveNow()
+	lines := m.buf.Lines
+	title := stampCodexTitle(lines, pages)
+	key := stampCodexKey(m.buf.Path)
+	from := m.buf.Path
+	if abs, err := filepath.Abs(from); err == nil {
+		from = abs
+	}
+	var cf *codexFile
+	fresh := id == "" // a new codex: it takes the first title's name
+	if id != "" {
+		old, err := loadCodex(id)
+		if err != nil {
+			m.sayErr("Could not open that codex: " + err.Error())
+			return nil
+		}
+		cf = old
+	} else {
 		id = newCodexID()
 		cf = newCodexFile(title)
 		cf.Room = -1 // like one made in Codex mode: it gets its own room on Design
+		cf.Pages = nil
 	}
-	cf.Title = title
-	cf.Pages = nil
+	// where this file's pages were: replaced there. A codex this file made
+	// before pages were marked is all its own.
+	mine := func(p *codexPage) bool { return p.From == from }
+	marked := false
+	for _, p := range cf.Pages {
+		marked = marked || p.From != ""
+	}
+	if !marked && loadSettings()[key] == id {
+		mine = func(*codexPage) bool { return true }
+	}
+	all := len(cf.Pages) > 0
+	for _, p := range cf.Pages {
+		all = all && mine(p)
+	}
+	if all {
+		fresh = true // every page is this file's: the codex takes its title too
+	}
+	at = -1
+	var kept []*codexPage
+	for _, p := range cf.Pages {
+		if mine(p) {
+			if at < 0 {
+				at = len(kept)
+			}
+			continue
+		}
+		kept = append(kept, p)
+	}
+	again := at >= 0
+	if at < 0 {
+		at = len(kept)
+	}
+	if fresh {
+		cf.Title = title
+	}
 	missing := 0
 	dir := filepath.Dir(m.buf.Path)
+	room := m.stampRoom(cf)
+	var made []*codexPage
 	for _, pg := range pages {
-		p := &codexPage{Layout: stampLayout}
-		add := func(e *codexEl) {
-			e.ID = cf.NextID
-			cf.NextID++
-			p.Els = append(p.Els, e)
-		}
+		var heads []*codexEl
+		var items []stampItem
+		add := func(e *codexEl) { items = append(items, stampItem{el: e}) }
 		for _, a := range pg.areas {
 			from, to := a.own(lines)
 			switch a.kind {
 			case skTitle:
-				add(&codexEl{Kind: ceText, Slot: 0, Text: strings.ReplaceAll(stampWords(lines, from, to), "\n\n", " "), Head: 1})
+				heads = append(heads, &codexEl{Kind: ceText, Slot: 0, Text: stampWords(lines, from, to), Head: 1})
 			case skText:
 				add(&codexEl{Kind: ceText, Slot: 1, Text: stampWords(lines, from, to), Align: 1, VAlign: 1, Border: stampBorderText})
 			case skDiagram:
@@ -621,7 +833,7 @@ func (m *Model) stampToCodex() tea.Cmd {
 					rows = append(rows, string(lines[r]))
 				}
 				g := parseStampGrid(rows)
-				add(&codexEl{Kind: ceText, Slot: 1, Text: keepSpaces(strings.Join(g.boxed(), "\n")), Align: 1, VAlign: 1})
+				items = append(items, stampItem{el: &codexEl{Kind: ceText, Slot: 1, Text: keepSpaces(strings.Join(g.boxed(), "\n")), Align: 0, VAlign: 1}, grid: &g}) // the table in the middle of the page (the user asked, 13 Dec 2026)
 				for _, pic := range g.pictures() {
 					src := pic
 					if !filepath.IsAbs(src) {
@@ -636,22 +848,39 @@ func (m *Model) stampToCodex() tea.Cmd {
 				}
 			case skFooter:
 				if w := stampWords(lines, from, to); w != "" {
-					add(&codexEl{Kind: ceText, Slot: 1, Text: strings.ReplaceAll(w, "\n\n", " "), VAlign: 2})
+					add(&codexEl{Kind: ceText, Slot: 1, Text: w, VAlign: 2})
 				}
 			}
 		}
-		cf.Pages = append(cf.Pages, p)
+		made = append(made, stampFlow(heads, items, room, from)...) // as many codex pages as it needs (stamp_flow.go)
 	}
+	for _, p := range made {
+		for _, e := range p.Els {
+			e.ID = cf.NextID
+			cf.NextID++
+		}
+	}
+	cf.Pages = append(append(append([]*codexPage{}, kept[:at]...), made...), kept[at:]...)
 	if err := saveCodex(id, cf); err != nil {
 		m.sayErr("Could not make the codex: " + err.Error())
 		return nil
 	}
 	saveSetting(key, id)
-	did := "Made"
-	if again {
+	did := "Put"
+	switch {
+	case fresh && !again:
+		did = "Made the codex “" + cf.Title + "”:"
+	case again:
 		did = "Updated"
 	}
-	msg := fmt.Sprintf("%s the codex “%s”: %s. Alt+M, then Codex, opens it.", did, title, plural(len(cf.Pages), "page"))
+	where := fmt.Sprintf("pages %d–%d of %d", at+1, at+len(made), len(cf.Pages))
+	if len(made) == 1 {
+		where = fmt.Sprintf("page %d of %d", at+1, len(cf.Pages))
+	}
+	msg := fmt.Sprintf("%s %s in “%s” (%s). Alt+M, then Codex, opens it.", did, plural(len(made), "page"), cf.Title, where)
+	if strings.HasPrefix(did, "Made") {
+		msg = fmt.Sprintf("%s %s. Alt+M, then Codex, opens it.", did, plural(len(made), "page"))
+	}
 	if missing > 0 {
 		msg += " " + plural(missing, "picture") + " could not be found, so they were left out."
 	}
@@ -666,7 +895,7 @@ func (m *Model) enterStamp() {
 		m.stampTwinIn() // work on its .stamped twin; it says so (stamp_sync.go)
 		return
 	}
-	m.say(modes[stampMode].Icon() + "  Stamper. Alt+1 title · Alt+2 text · Alt+3 table · Alt+4 diagram · Alt+5 footer · Alt+0 unstamp · Ctrl+T all of it · Alt+Shift+A stamp the rest · Alt+Shift+C codex.")
+	m.say(modes[stampMode].Icon() + "  Stamper. Alt+1 title · Alt+2 text · Alt+3 table · Alt+4 diagram · Alt+5 footer · Alt+0 unstamp · Ctrl+T all of it · Alt+Shift+A stamp the rest · Alt+Shift+C codex · Alt+Shift+W web page.")
 	if !m.stampFileOK() {
 		m.say(modes[stampMode].Icon() + "  Stamper. Stamps go in .stamped files: open one, or Alt+A saves this file under a name ending in .stamped.")
 	}
@@ -685,6 +914,9 @@ func stampedPath(path string) bool { return strings.EqualFold(filepath.Ext(path)
 
 // stampOpened is told a file was opened: a .stamped file in Text mode goes to Stamper mode.
 func (m *Model) stampOpened() tea.Cmd {
+	if sitePath(m.buf.Path) && fileExists(m.buf.Path) && !m.inWeb() {
+		return m.webOpenedFile(m.buf.Path) // a .website file: Web mode (web_mode.go)
+	}
 	if m.mode == 0 && stampedPath(m.buf.Path) {
 		return m.setMode(stampMode)
 	}
@@ -697,12 +929,17 @@ func (m *Model) stampOpened() tea.Cmd {
 var stampHelp = helpGroup{"Stamper mode", false, []helpLine{
 	{"How it works", "write as in Text mode, in a .stamped file; stamp each area with what it is. Opening a .stamped file goes to Stamper by itself"},
 	{"Text files", "a .txt, .text or .md file is stamped in a copy ending in .stamped; the original never gets stamps and keeps the same text. Leaving Stamper brings the original back"},
-	{"Alt + 1 … 5", "stamp what the cursor is on (its paragraph, or the highlighted lines): 1 ◆ title · 2 ¶ text block · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer. On a stamp: change it"},
+	{"Alt + 1 … 5", "stamp what the cursor is on (its paragraph, or exactly the highlighted lines: stamps inside them go, what follows keeps its stamp): 1 ◆ title · 2 ¶ text block · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer. On a stamp: change it"},
+	{"The toolbar", "every stamp is a button in its own colour, under the text: click one to stamp the paragraph the cursor is in, or the highlighted lines. Unstamp, Ctrl + T and the rest are buttons too"},
+	{"Drag a frame", "drag a frame's top (the stamp's line) up or down: the area starts there. Drag its bottom (the blank line under it): the area ends there. A text block's bottom moves the next stamp. One drag is one Ctrl + Z. Tables keep their own editor"},
 	{"Alt + 0", "take the stamp off (the words stay)"},
-	{"Ctrl + T", "the stamp menu: every choice, one key each"},
+	{"Tab / Shift + Tab", "go to the next / previous element: each stamped area, and each paragraph not stamped yet"},
+	{"Ctrl + T", "the stamp panel: a small drawing of every frame with its key, and unstamp, stamp the rest, codex and web page. A key or a click on a row chooses; Esc closes"},
 	{"Alt + Shift + A", "stamp the rest: each page's first paragraph a title, every other paragraph a text block, an empty footer on a last page without one. Tables and diagrams are only stamped by hand"},
-	{"Alt + Shift + C", "make the codex: one codex page per stamped page (title at the top, blocks in the middle, footer at the bottom). Again: updates the same codex"},
-	{"Pages", "a page starts with a title and ends with a footer; the footer may be empty"},
+	{"Alt + Shift + C", "make codex pages: one per stamped page (title at the top, blocks in the middle, footer at the bottom). It asks which codex they go in: a new one or any you have, the last one used first. Again: replaces only the pages this file put there"},
+	{"Alt + Shift + W", "make a one-page website: the stamped pages, one after the other, become a .website file in ~/web (Web mode opens it) and a real web page beside it, in ~/web/<name>/: Emberistal, everything centred. Nothing stamped (or not finished): the words are read for what they are (headings, lists, tables, quotes …). Again: writes the same website again"},
+	{"Pages", "every title starts a new page; a footer ends one (it may be empty), and the last page needs one"},
 	{"Alt + 3 on a table", "the table editor: arrows move · type to write · Enter write / done · Tab next cell · Alt + arrows add a row or column · Alt + Shift + arrows move it · Alt + D delete the row · Alt + Shift + D delete the column · Ctrl + D copy the row · Alt + H header row · Alt + I a picture · Alt + S a symbol · Ctrl + Z undo · Esc back to the text"},
+	{"Tables", "a table's rows share one left edge, centred as a block; when the cursor leaves a table its columns are lined up (Ctrl + Z puts it back)"},
 	{"Diagrams", "stamp them by hand for now; they will come from Draw mode"},
 }}

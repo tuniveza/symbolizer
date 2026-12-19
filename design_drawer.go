@@ -538,10 +538,23 @@ func (d *designState) drawerLayers(o *dOct) []*lipgloss.Layer {
 		title = st(mixHex(cDim, headBG, 0.25), headBG).Italic(true).Render(ansi.Truncate(kindIcons[o.Kind]+" drawer", iw, ""))
 	}
 	row := func(s, bg string) string { return e.Render("│") + fitBlockLine(s, iw, bg) + e.Render("│") }
+	// The drawer Tab reached (it, or a thing in it) has lit, heavy edges, so
+	// it is plain which drawer is chosen (the owner asked, 19 Dec 2026).
+	lit := -1
+	if d.sect.on && d.sect.box == o.ID && (d.sect.cur.kind == secDrawer || d.sect.cur.kind == secThing) {
+		lit = min(max(d.sect.cur.slot, 0), n-1)
+	}
+	litE := st(cAccent, fill).Bold(true)
+	side := func(slot int) string {
+		if slot == lit {
+			return litE.Render("┃")
+		}
+		return e.Render("│")
+	}
 	trayRowIn := func(i int, s string) string {
 		in := mixHex(boardBG(), drawerColor(o, i), 0.1)
 		wl := mixHex(drawerColor(o, i), boardBG(), 0.4)
-		return e.Render("│") + st(wl, in).Render("▐") + fitBlockLine(s, l.cw, in) + st(wl, in).Render("▌") + e.Render("│")
+		return side(i) + st(wl, in).Render("▐") + fitBlockLine(s, l.cw, in) + st(wl, in).Render("▌") + side(i)
 	}
 	// Each tray's rows, as they are when it is pulled right out.
 	trays := make([][]string, n)
@@ -556,7 +569,7 @@ func (d *designState) drawerLayers(o *dOct) []*lipgloss.Layer {
 		trayRow := func(s string) string { return trayRowIn(i, s) }
 		if n == 1 {
 			trayRow = func(s string) string {
-				return e.Render("│") + st(wall, inside).Render("▐") + fitBlockLine(s, l.cw, inside) + st(wall, inside).Render("▌") + e.Render("│")
+				return side(i) + st(wall, inside).Render("▐") + fitBlockLine(s, l.cw, inside) + st(wall, inside).Render("▌") + side(i)
 			}
 		}
 		var tray []string
@@ -603,21 +616,43 @@ func (d *designState) drawerLayers(o *dOct) []*lipgloss.Layer {
 		trays[i] = tray[:s.vis]
 	}
 
+	// the lines of the lit drawer: the edge just above and just below it is lit too
+	litFrom, litTo := -1, -1
+	for k, ln := range l.lines {
+		if lit >= 0 && ln.slot == lit && ln.kind != dlSep {
+			if litFrom < 0 {
+				litFrom = k
+			}
+			litTo = k
+		}
+	}
+	litEdge := func(k int) bool { return litFrom >= 0 && (k == litFrom-1 || k == litTo+1) }
 	var lines []string
-	for _, ln := range l.lines {
+	for k, ln := range l.lines {
 		switch ln.kind {
 		case dlTop:
+			tl, hz, tr, es := "┌", "─", "┐", e
+			if litEdge(k) {
+				tl, hz, tr, es = "┏", "━", "┓", litE
+			}
 			if l.named {
-				lines = append(lines, e.Render("┌"+strings.Repeat("─", iw)+"┐"))
+				lines = append(lines, es.Render(tl+strings.Repeat(hz, iw)+tr))
 				break
 			}
 			label := ansi.Truncate(" "+kindIcons[o.Kind]+" "+name+" ", max(iw-1, 0), "…")
-			lines = append(lines, e.Render("┌")+st(mixHex(o.Color, cText, 0.45), fill).Bold(true).Render(label)+
-				e.Render(strings.Repeat("─", max(iw-lipgloss.Width(label), 0))+"┐"))
+			lines = append(lines, es.Render(tl)+st(mixHex(o.Color, cText, 0.45), fill).Bold(true).Render(label)+
+				es.Render(strings.Repeat(hz, max(iw-lipgloss.Width(label), 0))+tr))
 		case dlName:
 			lines = append(lines, row(centreLine(title, iw, headBG), headBG))
 		case dlSep, dlTraySep:
-			lines = append(lines, e.Render("├"+strings.Repeat("─", iw)+"┤"))
+			switch {
+			case litEdge(k):
+				lines = append(lines, litE.Render("┣"+strings.Repeat("━", iw)+"┫"))
+			case ln.kind == dlTraySep && ln.slot == lit:
+				lines = append(lines, litE.Render("┠")+e.Render(strings.Repeat("─", iw))+litE.Render("┨"))
+			default:
+				lines = append(lines, e.Render("├"+strings.Repeat("─", iw)+"┤"))
+			}
 		case dlFront:
 			s := l.slots[ln.slot]
 			front := mixHex(drawerColor(o, ln.slot), fill, 0.5) // a one-drawer unit: its wood, as before
@@ -640,7 +675,7 @@ func (d *designState) drawerLayers(o *dOct) []*lipgloss.Layer {
 				}
 			}
 			if ln.row != s.handleRow {
-				lines = append(lines, e.Render("│")+frontRow(o, ln.slot, front, y, iw, "", "", 0, false)+e.Render("│"))
+				lines = append(lines, side(ln.slot)+frontRow(o, ln.slot, front, y, iw, "", "", 0, false)+side(ln.slot))
 				break
 			}
 			// Its number and what it holds at the left (with several), its
@@ -652,7 +687,7 @@ func (d *designState) drawerLayers(o *dOct) []*lipgloss.Layer {
 					label += " · " + itoa(c)
 				}
 			}
-			lines = append(lines, e.Render("│")+frontRow(o, ln.slot, front, y, iw, label, inkOn(front), hw, selected && n > 1)+e.Render("│"))
+			lines = append(lines, side(ln.slot)+frontRow(o, ln.slot, front, y, iw, label, inkOn(front), hw, selected && n > 1)+side(ln.slot))
 		case dlTray:
 			if t := trays[ln.slot]; ln.row < len(t) {
 				lines = append(lines, t[ln.row])
@@ -660,13 +695,17 @@ func (d *designState) drawerLayers(o *dOct) []*lipgloss.Layer {
 				lines = append(lines, trayRowIn(ln.slot, ""))
 			}
 		case dlBottom:
-			bottom := e.Render("└" + strings.Repeat("─", iw) + "┘")
+			bl, hz, br, es := "└", "─", "┘", e
+			if litEdge(k) {
+				bl, hz, br, es = "┗", "━", "┛", litE
+			}
+			bottom := es.Render(bl + strings.Repeat(hz, iw) + br)
 			if selected {
 				if s, at := drawerCtl(o, iw); at >= 0 {
 					ctl := st(cAccent, fill).Bold(true)
 					cnt := strings.TrimSuffix(strings.TrimPrefix(s, "[−]"), "[+]")
-					bottom = e.Render("└"+strings.Repeat("─", at)) + ctl.Render("[−]") + st(mixHex(o.Color, cText, 0.5), fill).Render(cnt) +
-						ctl.Render("[+]") + e.Render(strings.Repeat("─", max(iw-at-lipgloss.Width(s), 0))+"┘")
+					bottom = es.Render(bl+strings.Repeat(hz, at)) + ctl.Render("[−]") + st(mixHex(o.Color, cText, 0.5), fill).Render(cnt) +
+						ctl.Render("[+]") + es.Render(strings.Repeat(hz, max(iw-at-lipgloss.Width(s), 0))+br)
 				}
 			}
 			lines = append(lines, bottom)

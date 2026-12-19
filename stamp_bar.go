@@ -11,14 +11,28 @@ package main
 //
 // The kind of area the cursor is in is lit up. On a narrow window the words
 // go first, then the keys' "Alt+", so every key still shows.
+//
+// Every button can be clicked (the owner asked, 19 Dec 2026): a stamp stamps
+// the paragraph the cursor is in, or exactly the highlighted lines.
 
 import (
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
-// stampBar is the toolbar line, m.width wide.
+// stampBarHit is a button of the toolbar: where it is (cells from the left, x1
+// not included) and what a click on it does.
+type stampBarHit struct {
+	x0, x1 int
+	act    string // "1"…"5" a stamp, "0" unstamp, "menu", "rest", "codex"
+}
+
+// stampBar is the toolbar line, m.width wide. Every stamp is a button in its
+// own colour, and so is every other key on it: a click does what the key
+// does (the owner asked, 19 Dec 2026, for stamping by pointing, not by
+// typing). Where the buttons are is kept for stampBarClick.
 func (m *Model) stampBar() string {
 	bg := cBarBG
 	here := -1
@@ -27,53 +41,104 @@ func (m *Model) stampBar() string {
 	}
 	keyStyle := st(cDim, bg)
 	textStyle := st(cStatusText, bg)
-	dot := st(cGutterLine, bg).Render("  ·  ")
-	bar := st(cGutterLine, bg).Render("  │  ")
 	head := st(cEmber, bg).Bold(true).Render(" " + iconCell(modes[stampMode].Icon()) + " ")
 
-	// level 0: everything; 1: no words after the symbols; 2: no "Alt+" either
-	render := func(level int) string {
-		var parts []string
+	// level 0: everything; 1: no "Alt+" on the stamps; 2: no words after the
+	// symbols; 3: no "Alt+" there either
+	render := func(level int) (string, []stampBarHit) {
+		var sb strings.Builder
+		var hits []stampBarHit
+		x := 0
+		add := func(s, act string) {
+			w := lipgloss.Width(s)
+			if act != "" {
+				hits = append(hits, stampBarHit{x, x + w, act})
+			}
+			sb.WriteString(s)
+			x += w
+		}
+		add(head, "")
+		gap := st(cGutterLine, bg).Render(" ")
 		for i, k := range stampKinds {
 			key := "Alt+" + string(rune('1'+i))
-			if level == 2 {
+			if level == 1 || level == 3 {
 				key = string(rune('1' + i))
 			}
-			chip := st(k.color, bg).Bold(true)
-			word := textStyle
-			kst := keyStyle
-			if i == here { // the area the cursor is in
-				lit := mixHex(bg, k.color, 0.25)
-				chip, word, kst = st(k.color, lit).Bold(true), st(cStatusText, lit), st(cStatusText, lit)
+			face := mixHex(bg, k.color, 0.16) // a button in the stamp's colour
+			if i == here {                    // the area the cursor is in
+				face = mixHex(bg, k.color, 0.38)
 			}
-			pad := chip.Render(" ")
-			p := pad + kst.Render(key) + chip.Render(iconGap+k.sym)
-			if level == 0 {
+			chip := st(k.color, face).Bold(true)
+			word := st(cStatusText, face)
+			kst := st(mixHex(face, cStatusText, 0.6), face)
+			p := chip.Render(" ") + kst.Render(key) + chip.Render(iconGap+k.sym)
+			if level <= 1 {
 				p += word.Render(iconGap + k.word)
 			}
-			parts = append(parts, p+pad)
+			add(p+chip.Render(" "), string(rune('1'+i)))
+			add(gap, "")
 		}
 		unstamp := "Alt+0 unstamp"
-		menu := []string{"Ctrl+T menu", "Alt+Shift+A stamp the rest", "Alt+Shift+C codex"}
-		switch level {
+		menu := []string{"Ctrl+T menu", "Alt+Shift+A stamp the rest", "Alt+Shift+C codex", "Alt+Shift+W web page"}
+		switch level { // narrower: Ctrl+T's panel has the rest (stamp_point.go)
 		case 1:
-			unstamp, menu = "Alt+0 off", []string{"Ctrl+T menu", "Alt+Shift+A rest", "Alt+Shift+C codex"}
+			unstamp, menu = "0 unstamp", []string{"Ctrl+T more"}
 		case 2:
-			unstamp, menu = "0 off", []string{"Ctrl+T", "Alt+Shift+A", "Alt+Shift+C"}
+			unstamp, menu = "Alt+0 off", []string{"Ctrl+T more"}
+		case 3:
+			unstamp, menu = "0 off", []string{"Ctrl+T"}
 		}
-		parts = append(parts, keyed(unstamp, keyStyle, textStyle))
-		var tail []string
-		for _, s := range menu {
-			tail = append(tail, keyed(s, keyStyle, textStyle))
+		face := mixHex(bg, cDim, 0.18)
+		pad := st(cDim, face).Render(" ")
+		add(pad+keyed(unstamp, st(cDim, face), st(cStatusText, face))+pad, "0")
+		add(st(cGutterLine, bg).Render("  │  "), "")
+		for i, s := range menu {
+			if i > 0 {
+				add(st(cGutterLine, bg).Render("  ·  "), "")
+			}
+			add(keyed(s, keyStyle, textStyle), []string{"menu", "rest", "codex", "web"}[i])
 		}
-		return head + strings.Join(parts, st(cGutterLine, bg).Render(" ")) + bar + strings.Join(tail, dot)
+		return sb.String(), hits
 	}
-	for level := 0; level <= 2; level++ {
-		if s := render(level); lipgloss.Width(s) <= m.width {
+	for level := 0; level <= 3; level++ {
+		if s, hits := render(level); lipgloss.Width(s) <= m.width || level == 3 {
+			m.sp().barHits = hits
 			return fit(s, m.width, st(cDim, bg))
 		}
 	}
-	return fit(render(2), m.width, st(cDim, bg))
+	return ""
+}
+
+// stampBarClick: a click at x on the toolbar does what that button does.
+func (m *Model) stampBarClick(x int) tea.Cmd {
+	for _, h := range m.sp().barHits {
+		if x >= h.x0 && x < h.x1 && x < m.width {
+			return m.stampAct(h.act)
+		}
+	}
+	return nil
+}
+
+// stampAct does one of Stamper's actions, from the toolbar or the menu panel.
+func (m *Model) stampAct(act string) tea.Cmd {
+	m.sp().menu = false
+	switch act {
+	case "1", "2", "3", "4", "5":
+		return m.stampHere(int(act[0] - '1'))
+	case "0":
+		return m.unstampHere()
+	case "menu":
+		m.sp().menu = true
+		m.msg = ""
+		return nil
+	case "rest":
+		return m.stampRest()
+	case "codex":
+		return m.stampToCodex()
+	case "web":
+		return m.stampToWebsite() // site_out.go
+	}
+	return nil
 }
 
 // keyed draws "Key words": the key dim, the words plain.
