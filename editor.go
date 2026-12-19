@@ -184,6 +184,7 @@ type Model struct {
 	padView           *padViewer           // design mode: the notepad open over the board (design_notepad.go)
 	codex             *codexState          // Codex mode: the library, the open codex (codex.go)
 	stamp             *stampState          // Stamper mode: the stamps, the table editor (stamp.go)
+	web               *webState            // Web mode: websites, the page showing, its editor, the video (web_mode.go)
 	tidy              tableTidy            // the text table the cursor was in, lined up when it leaves (table_text.go)
 	draw              *drawState           // Draw mode: the start screen, the drawing or note open (draw.go)
 	house             *houseFile           // design mode: the rooms and floors (design_rooms.go)
@@ -291,6 +292,9 @@ func (m *Model) Init() tea.Cmd {
 	}
 	if m.inRead() {
 		mgr = tea.Batch(mgr, m.enterRead()) // started as sy read
+	}
+	if m.inWeb() {
+		mgr = tea.Batch(mgr, m.enterWeb()) // started as sy web
 	}
 	if m.inStamp() {
 		m.enterStamp() // started as sy stamper
@@ -516,6 +520,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case readOutMsg:
 		return m.readGot(msg.out) // read.go
+	case webFetchedMsg:
+		return m.webFetched(msg) // web_mode.go
+	case webVideoTickMsg:
+		return m.webVideoFind(msg) // web_video.go
+	case webVideoEndedMsg:
+		return m.webVideoEnded(msg)
 	case runBuiltMsg:
 		return m.runBuilt(msg) // run_window.go
 	case runEndedMsg:
@@ -556,6 +566,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.inDesign() && !m.help && m.picker == nil {
 			return m.designPaste(msg.Content) // design_paper.go
+		}
+		if m.inWeb() && !m.help && m.picker == nil && m.webPaste(msg.Content) {
+			return nil // the address line or the editor (web_mode.go)
 		}
 		if m.inCodex() && !m.help && m.picker == nil {
 			return m.codexPaste(msg.Content) // codex_keys.go
@@ -686,6 +699,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.inRead() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
 			return m.readKey(msg.Key()) // read.go
 		}
+		if m.inWeb() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
+			return m.webKey(msg.Key()) // web_mode.go
+		}
 		if m.inBrick() && !m.help && m.prompt == pNone && m.picker == nil && !(m.treeFocus && m.showTree && m.tree != nil) {
 			name := keyName(msg.Key())
 			if k := msg.Key(); m.altGr.down && k.Mod == 0 && (k.Code == 'd' || k.Code == 'v') {
@@ -760,6 +776,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.inManager() && msg.Mouse().Y != 0 && !m.help && msg.Mouse().Button == tea.MouseLeft {
 			return m.managerClick(msg.Mouse().X, msg.Mouse().Y)
+		}
+		if m.inWeb() && !m.help && m.prompt == pNone && m.picker == nil && !m.modesOpen && !m.themeOpen && (m.webHere(msg.Mouse().Y) || m.web != nil && m.web.edit != nil) {
+			return m.webClick(msg.Mouse()) // web_mode.go
 		}
 		if m.designMouseHere(msg.Mouse().Y) {
 			return m.designPress(msg.Mouse())
@@ -863,6 +882,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.stampTableHere(msg.Mouse().Y) {
 			return m.stampTableWheel(n < 0)
+		}
+		if m.inWeb() && !m.modesOpen && m.picker == nil {
+			return m.webWheel(msg.Mouse(), n) // web_mode.go
 		}
 		if m.inCodex() {
 			return m.codexWheel(n < 0)

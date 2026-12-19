@@ -961,6 +961,8 @@ func (m *Model) designKey(k tea.Key) (cmd tea.Cmd) {
 		m.help = true
 	case "esc":
 		m.designEscape() // Alt tapped twice does the same (design_keys.go)
+	case "q", "Q", "shift+q":
+		m.designQuit() // close the chosen container; never leaves Design mode (design_keys.go)
 	case "1", "2", "3", "4", "5", "6", "7", "8":
 		m.designPen(int(name[0] - '1'))
 	case "+", "=", "ctrl+=", "shift+=", "plus", "kp+":

@@ -688,7 +688,7 @@ func (m *Model) padViewKey(name string) tea.Cmd {
 	}
 	n := len(v.shown())
 	switch name {
-	case "esc":
+	case "esc", "q", "Q", "shift+q": // Q closes it too, and Design mode stays (design_keys.go: designQuit)
 		m.padViewClose()
 	case "f1":
 		m.help = true

@@ -54,12 +54,12 @@ func (m *Model) stampBar() string {
 			parts = append(parts, p+pad)
 		}
 		unstamp := "Alt+0 unstamp"
-		menu := []string{"Ctrl+T menu", "Alt+Shift+A stamp the rest", "Alt+Shift+C codex"}
+		menu := []string{"Ctrl+T menu", "Alt+Shift+A stamp the rest", "Alt+Shift+C codex", "Alt+Shift+W web page"}
 		switch level {
 		case 1:
-			unstamp, menu = "Alt+0 off", []string{"Ctrl+T menu", "Alt+Shift+A rest", "Alt+Shift+C codex"}
+			unstamp, menu = "Alt+0 off", []string{"Ctrl+T menu", "Alt+Shift+A rest", "Alt+Shift+C codex", "Alt+Shift+W web"}
 		case 2:
-			unstamp, menu = "0 off", []string{"Ctrl+T", "Alt+Shift+A", "Alt+Shift+C"}
+			unstamp, menu = "0 off", []string{"Ctrl+T", "Alt+Shift+A", "Alt+Shift+C", "Alt+Shift+W"}
 		}
 		parts = append(parts, keyed(unstamp, keyStyle, textStyle))
 		var tail []string

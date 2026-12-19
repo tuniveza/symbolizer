@@ -27,6 +27,7 @@ package main
 //
 //	Alt+1 title · Alt+2 text · Alt+3 table (on a table: edit it) · Alt+4 diagram · Alt+5 footer · Alt+0 unstamp
 //	Ctrl+T the stamp menu · Alt+Shift+A stamp the rest · Alt+Shift+C make the codex
+//	Alt+Shift+W make a web page (site_out.go)
 //
 // No function keys: they are hard to reach on a laptop (the user asked, 12 Dec 2026).
 //
@@ -240,7 +241,7 @@ func (m *Model) stampNotHere() {
 
 // ---- keys ----------------------------------------------------------------------------
 
-const stampMenuWords = "Stamp:  1 ◆ title · 2 ¶ text · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer · 0 unstamp · A stamp the rest · C codex pages · Esc nothing"
+const stampMenuWords = "Stamp:  1 ◆ title · 2 ¶ text · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer · 0 unstamp · A stamp the rest · C codex pages · W web page · Esc nothing"
 
 func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 	s := m.sp()
@@ -264,6 +265,8 @@ func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 			return m.stampRest(), true
 		case "c":
 			return m.stampToCodex(), true
+		case "w":
+			return m.stampToWebsite(), true // site_out.go
 		}
 		m.say("Nothing stamped.")
 		return nil, true
@@ -281,6 +284,8 @@ func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 		return m.stampRest(), true
 	case "alt+shift+c":
 		return m.stampToCodex(), true
+	case "alt+shift+w":
+		return m.stampToWebsite(), true // site_out.go
 	case "tab", "shift+tab":
 		if m.stampFileOK() {
 			return m.stampStep(name == "tab"), true
@@ -876,7 +881,7 @@ func (m *Model) enterStamp() {
 		m.stampTwinIn() // work on its .stamped twin; it says so (stamp_sync.go)
 		return
 	}
-	m.say(modes[stampMode].Icon() + "  Stamper. Alt+1 title · Alt+2 text · Alt+3 table · Alt+4 diagram · Alt+5 footer · Alt+0 unstamp · Ctrl+T all of it · Alt+Shift+A stamp the rest · Alt+Shift+C codex.")
+	m.say(modes[stampMode].Icon() + "  Stamper. Alt+1 title · Alt+2 text · Alt+3 table · Alt+4 diagram · Alt+5 footer · Alt+0 unstamp · Ctrl+T all of it · Alt+Shift+A stamp the rest · Alt+Shift+C codex · Alt+Shift+W web page.")
 	if !m.stampFileOK() {
 		m.say(modes[stampMode].Icon() + "  Stamper. Stamps go in .stamped files: open one, or Alt+A saves this file under a name ending in .stamped.")
 	}
@@ -895,6 +900,9 @@ func stampedPath(path string) bool { return strings.EqualFold(filepath.Ext(path)
 
 // stampOpened is told a file was opened: a .stamped file in Text mode goes to Stamper mode.
 func (m *Model) stampOpened() tea.Cmd {
+	if sitePath(m.buf.Path) && fileExists(m.buf.Path) && !m.inWeb() {
+		return m.webOpenedFile(m.buf.Path) // a .website file: Web mode (web_mode.go)
+	}
 	if m.mode == 0 && stampedPath(m.buf.Path) {
 		return m.setMode(stampMode)
 	}
@@ -913,6 +921,7 @@ var stampHelp = helpGroup{"Stamper mode", false, []helpLine{
 	{"Ctrl + T", "the stamp menu: every choice, one key each"},
 	{"Alt + Shift + A", "stamp the rest: each page's first paragraph a title, every other paragraph a text block, an empty footer on a last page without one. Tables and diagrams are only stamped by hand"},
 	{"Alt + Shift + C", "make codex pages: one per stamped page (title at the top, blocks in the middle, footer at the bottom). It asks which codex they go in: a new one or any you have, the last one used first. Again: replaces only the pages this file put there"},
+	{"Alt + Shift + W", "make a web page: the stamped pages become a .website file in ~/web (Web mode opens it) and real web pages beside it, in ~/web/<name>/: Emberistal, everything centred. Again: writes the same website again"},
 	{"Pages", "every title starts a new page; a footer ends one (it may be empty), and the last page needs one"},
 	{"Alt + 3 on a table", "the table editor: arrows move · type to write · Enter write / done · Tab next cell · Alt + arrows add a row or column · Alt + Shift + arrows move it · Alt + D delete the row · Alt + Shift + D delete the column · Ctrl + D copy the row · Alt + H header row · Alt + I a picture · Alt + S a symbol · Ctrl + Z undo · Esc back to the text"},
 	{"Tables", "a table's rows share one left edge, centred as a block; when the cursor leaves a table its columns are lined up (Ctrl + Z puts it back)"},

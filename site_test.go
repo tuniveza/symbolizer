@@ -1,0 +1,233 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// A .website file keeps every page, its markup and CSS, and reads back the same.
+func TestSiteRoundTrip(t *testing.T) {
+	s := &site{Title: "Garden", Home: "index", CSS: "body { color: red; }", Pages: []*sitePage{
+		{Name: "index", Title: "Home", HTML: "<h1>Hi</h1>\n✦ page  not-a-page\n<p>x</p>"},
+		{Name: "about", Title: "About us", CSS: ".a { b: c; }", HTML: "<p>About</p>"},
+	}}
+	got := parseSite(s.text())
+	if got.Title != "Garden" || got.Home != "index" || got.CSS != s.CSS || len(got.Pages) != 2 {
+		t.Fatalf("read back %+v", got)
+	}
+	if got.Pages[0].HTML != s.Pages[0].HTML {
+		t.Fatalf("a markup line starting with ✦ changed: %q", got.Pages[0].HTML)
+	}
+	if got.Pages[1].CSS != ".a { b: c; }" || got.Pages[1].Title != "About us" {
+		t.Fatalf("page 2: %+v", got.Pages[1])
+	}
+	if p, _, ok := got.siteLink("about.html#team"); !ok || p == nil || p.Name != "about" {
+		t.Fatalf("about.html should be the page about")
+	}
+	if _, _, ok := got.siteLink("https://example.com/about"); ok {
+		t.Fatalf("an address is not a page of the site")
+	}
+}
+
+// A folder of HTML pages becomes one site; links between its pages become page names.
+func TestSiteFromFolder(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "blog"), 0o755)
+	os.WriteFile(filepath.Join(dir, "style.css"), []byte("h1 { color: orange; }"), 0o644)
+	os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<html><head><title>My site</title><link rel="stylesheet" href="style.css"><style>.x{y:z}</style><script>alert(1)</script></head>
+<body><h1>Welcome</h1><p>See <a href="blog/first.html">the first post</a> and <a href="https://youtube.com/watch?v=abc">a video</a>.</p></body></html>`), 0o644)
+	os.WriteFile(filepath.Join(dir, "blog", "first.html"), []byte(`<html><head><title>First</title><link rel="stylesheet" href="../style.css"></head><body><p><a href="../index.html">home</a></p><img src="../pic.png" alt="a cat"></body></html>`), 0o644)
+	s, err := siteFromFolder(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Pages) != 2 || s.Pages[0].Name != "index" || s.Pages[1].Name != "blog/first" {
+		t.Fatalf("pages: %v %v", s.Pages[0].Name, s.Pages[len(s.Pages)-1].Name)
+	}
+	if !strings.Contains(s.Pages[0].HTML, `href="blog/first"`) || !strings.Contains(s.Pages[1].HTML, `href="index"`) {
+		t.Fatalf("links not made page names:\n%s\n%s", s.Pages[0].HTML, s.Pages[1].HTML)
+	}
+	if strings.Contains(s.Pages[0].HTML, "alert") {
+		t.Fatalf("the script was kept")
+	}
+	if !strings.Contains(s.CSS, "orange") || strings.Count(s.CSS, "orange") != 1 || s.Pages[0].CSS != ".x{y:z}" {
+		t.Fatalf("css: site %q page %q", s.CSS, s.Pages[0].CSS)
+	}
+	if !strings.Contains(s.Pages[1].HTML, `src="pic.png"`) {
+		t.Fatalf("a picture's path should be from the site's root: %s", s.Pages[1].HTML)
+	}
+	L := layoutMarkup(s.Pages[0].HTML, 60)
+	if len(L.links) != 2 || !L.links[1].video {
+		t.Fatalf("links: %+v", L.links)
+	}
+}
+
+// Every line of a page is centred in its column.
+func TestLayoutCentred(t *testing.T) {
+	if h := runsText(layoutMarkup("<h1>My Home</h1>", 60).lines[0].runs); h != "M\u00a0Y\u00a0\u00a0\u00a0H\u00a0O\u00a0M\u00a0E" {
+		t.Fatalf("a big heading should keep the gap between words: %q", h)
+	}
+	L := layoutMarkup("<h1>Hi</h1><p>one two</p><ul><li>a</li></ul><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>", 40)
+	for i := range L.lines {
+		line := ansi.Strip(L.paint(i, 40, -1, "#000000"))
+		if ansi.StringWidth(line) != 40 {
+			t.Fatalf("line %d is %d wide", i, ansi.StringWidth(line))
+		}
+		tr := strings.TrimSpace(line)
+		if tr == "" {
+			continue
+		}
+		l := strings.Index(line, string([]rune(tr)[0]))
+		r := len([]rune(line)) - len([]rune(strings.TrimRight(line, " "))) // spaces on the right
+		lw := len([]rune(line[:l]))
+		if d := lw - r; d < -1 || d > 1 {
+			t.Fatalf("line %d %q is not centred (%d left, %d right)", i, line, lw, r)
+		}
+	}
+}
+
+// Stamper's pages become a site, written as web pages; Web mode opens and edits it.
+func TestStampToWebsiteAndWebMode(t *testing.T) {
+	web := t.TempDir()
+	t.Setenv("SY_WEB_DIR", web)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := newTest(t, "")
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	dir := t.TempDir()
+	p := filepath.Join(dir, "garden.stamped")
+	os.WriteFile(p, []byte("◆ title\nMy Garden\n\n¶ text\nRoses are red.\n- one\n- two\n\n▁ footer\nbye\n\n◆ title\nSecond page\n\n▁ footer\n"), 0o644)
+	m.openPath(p)
+	if m.mode != stampMode {
+		t.Fatalf("a .stamped file should open in Stamper")
+	}
+	press(m, "alt+shift+w")
+	site := filepath.Join(web, "my-garden.website")
+	if !fileExists(site) {
+		t.Fatalf("no website made: %s", m.msg)
+	}
+	ex := filepath.Join(web, "my-garden")
+	idx, err := os.ReadFile(filepath.Join(ex, "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(idx), "<h1>My Garden</h1>") || !strings.Contains(string(idx), `href="second-page.html"`) {
+		t.Fatalf("index.html:\n%s", idx)
+	}
+	css, _ := os.ReadFile(filepath.Join(ex, "style.css"))
+	if !strings.Contains(string(css), "justify-content: center") || !strings.Contains(string(css), "#161616") {
+		t.Fatalf("the style should be Emberistal and centred")
+	}
+
+	// Web mode lists it (its web pages folder is not listed again) and opens it
+	m.setMode(webMode)
+	if n := len(m.web.entries); n != 1 {
+		t.Fatalf("%d entries in the list, want 1", n)
+	}
+	m.web.doc = nil
+	press(m, "enter")
+	if m.web.doc == nil || m.webPage().Title != "My Garden" {
+		t.Fatalf("Enter should open the website")
+	}
+	press(m, "tab") // the nav is not in the markup: the page has no links …
+	press(m, "]")
+	if m.webPage().Name != "second-page" {
+		t.Fatalf("] should show the next page, got %s", m.webPage().Name)
+	}
+	press(m, "backspace")
+	if m.webPage().Name != "index" {
+		t.Fatalf("Backspace should go back")
+	}
+
+	// E: the markup editor; typing and Esc keep it, and the web pages are written again
+	press(m, "e")
+	if m.web.edit == nil || m.web.edit.lang != "html" {
+		t.Fatalf("E should open the markup editor")
+	}
+	press(m, "ctrl+end")
+	typeStr(m, "\n<p><a href=\"second-page\">next</a></p>")
+	press(m, "esc")
+	if m.web.edit != nil {
+		t.Fatalf("Esc should close the editor")
+	}
+	idx, _ = os.ReadFile(filepath.Join(ex, "index.html"))
+	if !strings.Contains(string(idx), `<a href="second-page.html">next</a>`) {
+		t.Fatalf("the edit did not reach index.html:\n%s", idx)
+	}
+	press(m, "tab")
+	press(m, "enter")
+	if m.webPage().Name != "second-page" {
+		t.Fatalf("following a link to a page should switch to it")
+	}
+
+	// S: the CSS, the site's and the page's own, as one text
+	press(m, "s")
+	if m.web.edit == nil || m.web.edit.lang != "css" {
+		t.Fatalf("S should open the CSS editor")
+	}
+	press(m, "ctrl+end")
+	typeStr(m, "\n.only { color: gold; }")
+	press(m, "esc")
+	if pg := m.webPage(); pg.CSS != ".only { color: gold; }" {
+		t.Fatalf("page css = %q", pg.CSS)
+	}
+	if !strings.Contains(m.web.doc.site.CSS, "justify-content") {
+		t.Fatalf("the site's CSS was lost")
+	}
+	sec, _ := os.ReadFile(filepath.Join(ex, "second-page.html"))
+	if !strings.Contains(string(sec), ".only { color: gold; }") {
+		t.Fatalf("the page's own CSS should be in its web page")
+	}
+	// Ctrl+Z in the editor
+	press(m, "e")
+	typeStr(m, "zzz")
+	press(m, "ctrl+z")
+	if strings.Contains(m.web.edit.text(), "zzz") {
+		t.Fatalf("Ctrl+Z should take the typing back")
+	}
+	press(m, "esc")
+
+	// N: a new page; D twice deletes it
+	press(m, "n")
+	typeStr(m, "Third one\n")
+	if m.webPage().Name != "third-one" || len(m.web.doc.site.Pages) != 3 {
+		t.Fatalf("N should make a page and show it")
+	}
+	press(m, "d")
+	press(m, "d")
+	if len(m.web.doc.site.Pages) != 2 || fileExists(filepath.Join(ex, "third-one.html")) {
+		t.Fatalf("D twice should delete the page and its web page")
+	}
+	// the drawing holds together
+	out := m.View().Content
+	if !strings.Contains(ansi.Strip(out), "My Garden") || !strings.Contains(ansi.Strip(out), "✦ CSS") {
+		t.Fatalf("the page and its CSS should show")
+	}
+}
+
+func TestSplitWebCSS(t *testing.T) {
+	s := &site{CSS: "a{b:c}"}
+	p := &sitePage{Name: "x", CSS: "d{e:f}"}
+	a, b := splitWebCSS(webCSSOf(s, p))
+	if a != "a{b:c}" || b != "d{e:f}" {
+		t.Fatalf("got %q %q", a, b)
+	}
+}
+
+func TestVideoHost(t *testing.T) {
+	for _, u := range []string{"https://www.youtube.com/watch?v=x", "https://youtu.be/x", "https://vimeo.com/1", "clip.mp4"} {
+		if !videoHost(u) {
+			t.Fatalf("%s is a video", u)
+		}
+	}
+	if videoHost("https://example.com/page") {
+		t.Fatalf("not a video")
+	}
+	if got := videoAddr("//www.youtube.com/embed/abc?rel=0"); got != "https://www.youtube.com/watch?v=abc" {
+		t.Fatalf("videoAddr = %s", got)
+	}
+}

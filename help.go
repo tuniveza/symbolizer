@@ -134,6 +134,8 @@ var helpGroups = []helpGroup{
 		{"  Tab · Enter · Esc", "  header → text → footer · next part (a new line in the text) · done (or Alt tapped twice)"},
 		{"  While writing", "  Text mode's keys, with a cursor: arrows (Ctrl: a letter, Alt: line start / end, a block), Shift highlights, Home · End · Ctrl + A, Ctrl + C · X · V, Backspace · Delete (Ctrl: a word), Ctrl + Z · Y undo the typing, Alt + Shift + arrows, Ctrl + D, Ctrl + K"},
 		{"Drag · its ◢ corner", "move a structure · resize it (double-click one to write in it)"},
+		{"Q", "close the chosen container: what a rack or board opened, then Tab's stepping, then its drawers go in, its doors or lid shut, and it is let go. A notepad over the board closes too. Design mode stays"},
+		{"Tab in a drawer unit", "each drawer Tab reaches (or a thing in it) gets lit, heavy edges, so you can see which drawer is chosen"},
 		{"Middle-drag · wheel", "move the board (left-drag on empty board too) · zoom in and out, toward the pointer"},
 		{"⛓ link on the toolbar", "link mode: click a structure, then each one to attach (click again to detach)"},
 		{"Arrows", "jump the view to the closest structure that way and choose it (held: on to the next one); nothing that way: a step"},
@@ -292,6 +294,7 @@ var helpGroups = []helpGroup{
 		{"Lines that build", "write hello in red · wait 2 seconds · write goodbye in blue at the bottom · repeat 3 times: write hi"},
 	}},
 	stampHelp, // stamp.go
+	webHelp,   // web_mode.go
 	{"Diary mode", false, []helpLine{
 		{"(chapters)", "a chapter a day; its pages in ~/.local/share/symbolizer/diary"},
 		{"Left / Right", "previous / next page (on into the chapter before or after)"},

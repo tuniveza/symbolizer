@@ -30,11 +30,12 @@ var modes = []mode{
 	{"\U000f06a9", "⧈", "Brick", "write programs in plain English: brick builds them, colours every word by what it reads, and keeps learning", true},
 	{"\U000f14f7", "▥", "Codex", "books you can play, like HyperCard: pages of text, pictures, drawings, moving symbols and buttons, behind a cover", true},
 	{"\uf1c1", "❏", "Read", "read your PDFs: every one on the computer, on shelves, each page in full colour, drawn with text or as its words", true},
-	{"\U000f0d39", "✠", "Stamper", "write as in Text mode, stamp titles, text blocks, tables, diagrams and footers, then make them codex pages", true},
+	{"\U000f0d39", "✠", "Stamper", "write as in Text mode, stamp titles, text blocks, tables, diagrams and footers, then make them codex pages or a website", true},
+	{"\U000f059f", "◍", "Web", "a textual web browser: your .website files and the internet as centred text, every page editable (markup and CSS), videos in a floating window", true},
 }
 
 // modeWords are the names sy takes on the command line: sy design, sy slide ...
-var modeWords = map[string]int{"text": 0, "design": 1, "slide": 2, "slides": 2, "diary": 3, "book": 4, "draw": 5, "manager": 6, "brick": 7, "codex": 8, "read": 9, "stamper": 10, "stamp": 10}
+var modeWords = map[string]int{"text": 0, "design": 1, "slide": 2, "slides": 2, "diary": 3, "book": 4, "draw": 5, "manager": 6, "brick": 7, "codex": 8, "read": 9, "stamper": 10, "stamp": 10, "web": 11, "website": 11}
 
 // Icons come from the Nerd Font symbols kitty (and some other terminals)
 // carry. Elsewhere plain symbols are used so nothing shows as an empty box.
@@ -172,6 +173,9 @@ func (m *Model) setMode(i int) tea.Cmd {
 	if m.mode == stampMode {
 		m.leaveStamp() // stamp.go
 	}
+	if m.mode == webMode {
+		m.leaveWeb() // web_mode.go
+	}
 	m.mode = i
 	if i == brickMode {
 		m.say(modes[i].Icon() + "  Brick mode. Write plain English · Alt+R runs it · Alt+C checks again · Alt+P the brain's fixes · F1 help.")
@@ -197,6 +201,9 @@ func (m *Model) setMode(i int) tea.Cmd {
 	if i == stampMode {
 		m.enterStamp() // stamp.go
 		return m.tellKittyMode()
+	}
+	if i == webMode {
+		return tea.Batch(m.enterWeb(), m.tellKittyMode()) // web_mode.go
 	}
 	if i == designMode {
 		m.ds()

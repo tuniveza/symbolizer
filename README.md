@@ -80,6 +80,8 @@ Hold a key and the arrows change what they do. The status bar always says which.
 | **Brick** | Programs written in plain English. [See below](#-brick). |
 | **Design** | A board made of text: rooms with walls, a floor and windows. [See below](#-design). |
 | **Codex** | Books you can play: pages of text, pictures, drawings, symbols and buttons. **E** edits. **Alt + arrows** move a thing. **B** gives any thing a border (16 kinds). **Y** changes a button's look (16 kinds). **+ / −** make any thing bigger or smaller, or drag its corner **◢** with the mouse. Pictures fill their space; **Z** shows one whole. On the cover, **B** picks its frame (gilt, 16 borders, or none) and **Alt+B** every page's border. **Q** goes back to Design when the codex was opened there. |
+| **Stamper** | Stamp titles, text blocks, tables, diagrams and footers. **Alt + Shift + C** makes codex pages; **Alt + Shift + W** makes a website: a `.website` file in `~/web` and real web pages beside it, in Emberistal, everything centred. |
+| **Web** | A textual web browser. Your websites in `~/web` and pages from the internet, drawn as centred text in Emberistal colours. **Tab** picks a link, **Enter** follows it; a link to another page of the site just switches page. A folder of HTML pages becomes one `.website` file. Every page can be edited here: **E** its markup, **S** its CSS (shown beside the page), **A** the whole file, **N** a new page. Videos (YouTube and more) play in a small floating window over sy: **Alt + P** pause, **Alt + , / .** seek, **Alt + X** stop. No function keys. |
 
 <div align="center">
 <img src="docs/media/diary.gif" alt="Diary pages turned one by one, the all-pages view, then the modes box" width="880">
@@ -129,6 +131,8 @@ A board you build with text: shapes with pictures, pages, notes, cabinets, drawe
 
 - **Alt + N** places a new thing. **Drag** to move. **X X** deletes. **Ctrl + Z** undoes.
 - **Arrows** jump between things. **Tab** writes in one.
+- In a container, **Tab** steps through its parts. In a drawer unit, the drawer Tab reaches has **lit, heavy edges**.
+- **Q** closes the chosen container (its drawers go in, its doors or lid shut) and lets go of it. Design mode stays.
 - **Drop files** from your file manager onto the board.
 - Every room has **4 walls** and a **floor**, each a board of its own. **AltGr + R** spins to the next wall; **AltGr + F** looks down at the floor, the place for unfinished things.
 - Each room has a few **windows** with the town outside, and little text people going about.
