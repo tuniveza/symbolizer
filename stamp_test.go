@@ -83,8 +83,8 @@ func TestStampByHand(t *testing.T) {
 	// the menu: Ctrl+T then 5
 	m.buf.Cursor = Pos{2, 0}
 	press(m, "ctrl+t")
-	if !strings.Contains(m.msg, "1 ◆ title") {
-		t.Fatalf("menu: %q", m.msg)
+	if !m.sp().menu || !strings.Contains(screenText(m), "S T A M P S") {
+		t.Fatal("Ctrl+T shows the stamp panel")
 	}
 	press(m, "5")
 	if got := m.buf.Text(); got != "Hello there\nsecond line\n▁ footer\n\nmore" {
