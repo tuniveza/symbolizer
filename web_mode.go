@@ -70,6 +70,7 @@ type webDoc struct {
 type webInput struct {
 	what string // "go", "new site", "new page"
 	text []rune
+	pos  int // the cursor, in letters
 }
 
 type webState struct {
@@ -615,6 +616,7 @@ func (m *Model) webKey(k tea.Key) tea.Cmd {
 		w.input = &webInput{what: "go"}
 		if w.doc != nil && w.doc.addr != "" {
 			w.input.text = []rune(w.doc.addr)
+			w.input.pos = len(w.input.text)
 		}
 		return nil
 	}
@@ -841,12 +843,57 @@ func (m *Model) webInputKey(name string, k tea.Key) tea.Cmd {
 		w.input = nil
 		return nil
 	case "backspace":
-		if len(in.text) > 0 {
-			in.text = in.text[:len(in.text)-1]
+		if in.pos > 0 {
+			in.text = append(in.text[:in.pos-1:in.pos-1], in.text[in.pos:]...)
+			in.pos--
 		}
 		return nil
+	case "delete":
+		if in.pos < len(in.text) {
+			in.text = append(in.text[:in.pos:in.pos], in.text[in.pos+1:]...)
+		}
+		return nil
+	case "left":
+		in.pos = max(0, in.pos-1)
+		return nil
+	case "right":
+		in.pos = min(len(in.text), in.pos+1)
+		return nil
+	case "home", "ctrl+a":
+		in.pos = 0
+		return nil
+	case "end", "ctrl+e":
+		in.pos = len(in.text)
+		return nil
+	case "ctrl+left", "alt+left":
+		for in.pos > 0 && !wordRune(in.text[in.pos-1]) {
+			in.pos--
+		}
+		for in.pos > 0 && wordRune(in.text[in.pos-1]) {
+			in.pos--
+		}
+		return nil
+	case "ctrl+right", "alt+right":
+		for in.pos < len(in.text) && !wordRune(in.text[in.pos]) {
+			in.pos++
+		}
+		for in.pos < len(in.text) && wordRune(in.text[in.pos]) {
+			in.pos++
+		}
+		return nil
+	case "ctrl+backspace", "alt+backspace", "ctrl+w":
+		from := in.pos
+		for from > 0 && !wordRune(in.text[from-1]) {
+			from--
+		}
+		for from > 0 && wordRune(in.text[from-1]) {
+			from--
+		}
+		in.text = append(in.text[:from:from], in.text[in.pos:]...)
+		in.pos = from
+		return nil
 	case "ctrl+u":
-		in.text = nil
+		in.text, in.pos = nil, 0
 		return nil
 	case "enter":
 		w.input = nil
@@ -873,9 +920,18 @@ func (m *Model) webInputKey(name string, k tea.Key) tea.Cmd {
 		return nil
 	}
 	if t := k.Text; t != "" && !k.Mod.Contains(tea.ModCtrl) && !k.Mod.Contains(tea.ModAlt) {
-		in.text = append(in.text, []rune(t)...)
+		m.webInputPut(t)
 	}
 	return nil
+}
+
+// webInputPut puts words in the input line at its cursor.
+func (m *Model) webInputPut(t string) {
+	in := m.web.input
+	rs := []rune(t)
+	in.pos = min(in.pos, len(in.text))
+	in.text = append(in.text[:in.pos:in.pos], append(rs, in.text[in.pos:]...)...)
+	in.pos += len(rs)
 }
 
 // webPaste: pasted words go into the address line or the editor.
@@ -885,11 +941,10 @@ func (m *Model) webPaste(s string) bool {
 		return false
 	}
 	if w.edit != nil {
-		m.webEditInsert(s)
-		return true
+		return false // the editor: Text mode's paste (editor.go)
 	}
 	if w.input != nil {
-		w.input.text = append(w.input.text, []rune(strings.ReplaceAll(s, "\n", " "))...)
+		m.webInputPut(strings.ReplaceAll(s, "\n", " "))
 		return true
 	}
 	return false
@@ -974,7 +1029,7 @@ func (m *Model) webClick(ms tea.Mouse) tea.Cmd {
 func (m *Model) webWheel(ms tea.Mouse, n int) tea.Cmd {
 	w := m.wb()
 	if w.edit != nil {
-		w.edit.top = max(0, min(w.edit.top+n, len(w.edit.lines)-1))
+		m.webEditWheel(n)
 		return nil
 	}
 	if w.doc == nil {
@@ -1031,18 +1086,26 @@ func (m *Model) webInputRow() string {
 	in := m.web.input
 	ask := map[string]string{"go": "Address, .website file or folder:", "new site": "The new website's name:", "new page": "The new page's title:"}[in.what]
 	bg := cStatusBG
-	head := sgr(cEmber, bg, true, false, false) + " " + iconCell(modes[webMode].Icon()) + " " + sgr(cStatusText, bg, false, false, false) + ask + " "
-	text := string(in.text)
-	room := m.width - lipgloss.Width(head) - 30
-	if runewidth.StringWidth(text) > room && room > 4 {
-		rs := []rune(text)
-		for runewidth.StringWidth(string(rs)) > room-1 {
-			rs = rs[1:]
-		}
-		text = "…" + string(rs)
+	head := sgr(cEmber, bg, true, false, false) + iconCell(modes[webMode].Icon()) + " " + sgr(cStatusText, bg, false, false, false) + ask + "  "
+	hint := sgr(cDim, bg, false, true, false) + "   Enter go · Esc not now"
+	room := max(8, m.width-lipgloss.Width(head)-lipgloss.Width(hint)-4)
+	rs := in.text
+	pos := min(in.pos, len(rs))
+	from := 0 // a long text: the part round the cursor shows
+	for runewidth.StringWidth(string(rs[from:pos])) > room-2 {
+		from++
 	}
-	line := head + sgr(cGlow, bg, false, false, false) + text + sgr(cBG, cAccent, false, false, false) + " " + sgr(cDim, bg, false, true, false) + "   Enter go · Esc not now"
-	return mgPad(line, m.width, bg) + ansiReset
+	to := len(rs)
+	for to > pos && runewidth.StringWidth(string(rs[from:to])) > room-1 {
+		to--
+	}
+	cur := " "
+	after := ""
+	if pos < to {
+		cur, after = string(rs[pos]), string(rs[pos+1:to])
+	}
+	text := sgr(cGlow, bg, false, false, false) + string(rs[from:pos]) + sgr(cBG, cAccent, false, false, false) + cur + sgr(cGlow, bg, false, false, false) + after
+	return webCentre(head+text+hint, m.width, bg) + ansiReset
 }
 
 // webListRows: the websites in the web folder, in a centred column.
@@ -1221,7 +1284,7 @@ func (m *Model) webCSSPanel(w, h int) []string {
 			out = append(out, edge+webBlank(w-1, bg))
 			continue
 		}
-		out = append(out, edge+paintCode([]rune(lines[r]), colours[r], 0, w-1, bg, -1))
+		out = append(out, edge+paintCode([]rune(lines[r]), colours[r], 0, w-1, bg, -1, -1, -1))
 	}
 	return out
 }
@@ -1261,7 +1324,7 @@ func (m *Model) webBar() string {
 	var sets [][]string
 	switch {
 	case w != nil && w.edit != nil:
-		sets = [][]string{{"Esc save & close", "Ctrl+S save", "Ctrl+Z undo", "Ctrl+Y redo", "Ctrl+K cut line", "Ctrl+D copy line", "Tab indent"}, {"Esc close", "Ctrl+S save", "Ctrl+Z undo", "Ctrl+Y redo"}}
+		sets = [][]string{{"Esc save & close", "Tab Emmet", "Ctrl+T add a part", "Ctrl+S save", "Ctrl+Z undo", "Ctrl+Y redo", "Ctrl+F find", "Alt+J centre / left"}, {"Esc close", "Tab Emmet", "Ctrl+T add", "Ctrl+S save", "Ctrl+Z undo"}}
 	case w != nil && w.doc != nil && w.video != nil:
 		sets = [][]string{{"Alt+P pause", "Alt+, back 10 s", "Alt+. on 10 s", "Alt+- quieter", "Alt+= louder", "Alt+F full screen", "Alt+X stop", "Tab links", "Enter follow"}, {"Alt+P pause", "Alt+, Alt+. seek", "Alt+X stop", "Tab links"}}
 	case w != nil && w.doc != nil && w.doc.path != "":
@@ -1287,10 +1350,13 @@ func (m *Model) webBar() string {
 var webHelp = helpGroup{"Web mode", false, []helpLine{
 	{"How it works", "a textual web browser: websites in ~/web (.website files, and folders of HTML pages), and pages from the internet, drawn as centred text"},
 	{"The list", "↑↓ choose · Enter open (a folder of HTML pages becomes one .website file, its links page switches) · type to search · Ctrl + L an address, file or folder · Ctrl + N a new website · Ctrl + R look again"},
+	{"Address line", "Ctrl + L: type an address, a .website file or a folder · ← → Home End move · Ctrl + ← → by word · Backspace / Delete · Ctrl + W a word · Ctrl + U all of it"},
 	{"Reading", "↑↓ or J K scroll · PgUp / PgDn or Space · Home / End · Tab / Shift + Tab choose a link · Enter follow it · Backspace or Alt + ← back · Alt + → forward · Esc the list"},
 	{"A site's pages", "[ ] previous / next page · P all the pages · a link to another page just switches to it"},
 	{"Editing", "E the page's markup (HTML) · S the CSS (the site's and this page's own, as one text) · A the whole .website file · N a new page · D twice deletes the page. Everything is saved and the web pages beside it written again"},
-	{"In the editor", "type to write · arrows · Home / End · PgUp / PgDn · Ctrl + ← → by word · Tab / Shift + Tab indent · Ctrl + K cut the line · Ctrl + D copy the line · Ctrl + Z undo · Ctrl + Y redo · Ctrl + S save · Esc save and close"},
+	{"In the editor", "sy's own text editor: every Text mode key (Shift highlights, Ctrl + C / X / V, Ctrl + Z / Y, Alt + Shift + arrows move lines, Ctrl + F find …) · Ctrl + S save · Esc save and close (with words highlighted: let go first). Its lines are centred; Alt + J puts them on the left and back"},
+	{"Emmet", "Tab expands an abbreviation: ul>li*3, nav>a*4, table>tr*3>td*2 in the markup, m10 or df in the CSS · Ctrl + E wraps the highlighted words · tags close and rename themselves · Alt + W Emmet's actions"},
+	{"Ctrl + T in the editor", "put in a part of the page at the cursor: a button to a page (it asks which), a button to an address, a link to a page, a header, navigation to every page, a heading, a table, lists, a card, a picture, a video, a quote, code, a divider, a section, a fold-out, a form, a footer. In the CSS: button, card, nav and phone rules"},
 	{"The CSS beside the page", "C shows / hides it · Shift + ↑↓ or Alt + ↑↓ scroll it"},
 	{"Videos", "Enter on a video (YouTube and other sites) plays it in a floating window over sy · V plays any chosen link as a video · Alt + P pause · Alt + , / Alt + . 10 seconds back / on · Alt + - / Alt + = quieter / louder · Alt + F full screen · Alt + X stop. In the video window mpv's own keys work too: Space, ← →, F, Q"},
 	{"Stamper", "Alt + Shift + W makes the stamped pages a website: a .website file in ~/web and its web pages (Emberistal, everything centred) in a folder beside it"},

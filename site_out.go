@@ -189,6 +189,49 @@ figcaption { color: var(--dim); font-size: 0.85rem; }
 
 section.diagram pre { color: var(--soft); }
 
+.button, button {
+  display: inline-block;
+  margin: 0.4rem;
+  padding: 0.45rem 1.5rem;
+  font: inherit;
+  letter-spacing: 0.08em;
+  color: var(--glow);
+  background: var(--deep);
+  border: 1px solid var(--ember);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+}
+.button:hover, button:hover { color: var(--bg); background: var(--ember); border-color: var(--ember); box-shadow: 0 0 18px rgba(255, 102, 0, 0.35); }
+
+main nav, section nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 1.4rem; margin: 0.8rem auto; }
+
+.card {
+  max-width: 30rem;
+  margin: 1rem auto;
+  padding: 1rem 1.6rem;
+  background: var(--deep);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+details { margin: 0.8rem auto; max-width: 34rem; }
+summary { color: var(--gold); cursor: pointer; list-style: none; }
+summary::before { content: "▸ "; color: var(--ember); }
+details[open] summary::before { content: "▾ "; }
+
+form { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; margin: 1rem auto; }
+input, textarea, select {
+  font: inherit;
+  text-align: center;
+  color: var(--glow);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.4rem 0.9rem;
+}
+input:focus, textarea:focus { outline: none; border-color: var(--ember); }
+
 footer {
   width: 100%;
   margin-top: 1.6rem;

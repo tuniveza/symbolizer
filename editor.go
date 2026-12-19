@@ -567,6 +567,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.inDesign() && !m.help && m.picker == nil {
 			return m.designPaste(msg.Content) // design_paper.go
 		}
+		if m.inWeb() && !m.help && m.picker == nil && m.web != nil && m.web.edit != nil {
+			return m.webEditPaste(msg.Content) // the page editor (web_edit.go)
+		}
 		if m.inWeb() && !m.help && m.picker == nil && m.webPaste(msg.Content) {
 			return nil // the address line or the editor (web_mode.go)
 		}

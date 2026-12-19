@@ -483,6 +483,9 @@ func (m *Model) newFile() tea.Cmd {
 }
 
 func (m *Model) quit() tea.Cmd {
+	if m.web != nil && m.web.edit != nil {
+		m.webEditClose(true) // a page being edited is kept, and the file on screen comes back (web_edit.go)
+	}
 	m.codexLeave() // a codex's words being written are kept and saved (codex.go)
 	m.drawLeave()  // a drawing (or a note's ink) is saved (draw.go)
 	return m.ifUnsaved("Quit anyway?", func(m *Model) tea.Cmd {

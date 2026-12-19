@@ -33,6 +33,7 @@ const (
 	wsVideo
 	wsTable
 	wsMark
+	wsButton // a link drawn as a button: <a class="button">, <button>
 )
 
 type wRun struct {
@@ -314,6 +315,11 @@ func (r *webReader) walk(n *html.Node) {
 		}
 		old := r.link
 		r.link = r.newLink(href, squash(textOf(n)), videoHost(href))
+		if strings.Contains(" "+attr(n, "class")+" ", " button ") || strings.Contains(attr(n, "role"), "button") {
+			r.cur = append(r.cur, wRun{"\u00a0‹\u00a0" + strings.ReplaceAll(squash(textOf(n)), " ", "\u00a0") + "\u00a0›\u00a0", wsButton, r.link})
+			r.link = old
+			return
+		}
 		if videoHost(href) {
 			r.cur = append(r.cur, wRun{"▶ ", wsVideo, r.link})
 		}
@@ -352,7 +358,13 @@ func (r *webReader) walk(n *html.Node) {
 		r.cur = append(r.cur, wRun{"[ " + w + " ]", wsDim, r.link})
 		return
 	case atom.Button:
-		r.cur = append(r.cur, wRun{"‹ " + squash(textOf(n)) + " ›", wsMark, r.link})
+		r.cur = append(r.cur, wRun{"\u00a0‹\u00a0" + strings.ReplaceAll(squash(textOf(n)), " ", "\u00a0") + "\u00a0›\u00a0", wsButton, r.link})
+		return
+	case atom.Summary:
+		r.flush()
+		r.cur = append(r.cur, wRun{"▾ ", wsMark, -1})
+		styled(wsBold)
+		r.flush()
 		return
 	}
 	if htmlBlock[n.DataAtom] {
@@ -781,6 +793,8 @@ func webStyleOf(st int) (string, bool, bool, bool) {
 		return cStatusText, false, false, false
 	case wsMark:
 		return cAccent, false, false, false
+	case wsButton:
+		return cGlow, true, false, false
 	}
 	return cStatusText, false, false, false
 }
@@ -817,6 +831,15 @@ func (L *webLayout) paint(i, w, sel int, bg string) string {
 			rbg := bg
 			if x.st == wsCode {
 				rbg = mixHex(bg, cCurrentLine, 1)
+			}
+			if x.st == wsButton { // a filled pill
+				rbg = mixHex(bg, cEmber, 0.3)
+				if x.link >= 0 && x.link == sel {
+					fg, rbg = cBG, cAccent
+				}
+				b.WriteString(sgr(fg, rbg, true, false, false) + t)
+				used += tw
+				continue
 			}
 			if x.link >= 0 {
 				if x.st == wsText || x.st == wsDim || x.st == wsQuote {

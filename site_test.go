@@ -148,11 +148,17 @@ func TestStampToWebsiteAndWebMode(t *testing.T) {
 	if m.web.edit == nil || m.web.edit.lang != "html" {
 		t.Fatalf("E should open the markup editor")
 	}
+	if m.buf.Path == p {
+		t.Fatalf("the editor should edit the page, not the file on screen")
+	}
 	press(m, "ctrl+end")
-	typeStr(m, "\n<p><a href=\"second-page\">next</a></p>")
+	m.Update(tea.PasteMsg{Content: "\n<p><a href=\"second-page\">next</a></p>"})
 	press(m, "esc")
 	if m.web.edit != nil {
 		t.Fatalf("Esc should close the editor")
+	}
+	if m.buf.Path != p {
+		t.Fatalf("closing the editor should bring back the file on screen, got %s", m.buf.Path)
 	}
 	idx, _ = os.ReadFile(filepath.Join(ex, "index.html"))
 	if !strings.Contains(string(idx), `<a href="second-page.html">next</a>`) {
@@ -170,7 +176,7 @@ func TestStampToWebsiteAndWebMode(t *testing.T) {
 		t.Fatalf("S should open the CSS editor")
 	}
 	press(m, "ctrl+end")
-	typeStr(m, "\n.only { color: gold; }")
+	m.Update(tea.PasteMsg{Content: "\n.only { color: gold; }"})
 	press(m, "esc")
 	if pg := m.webPage(); pg.CSS != ".only { color: gold; }" {
 		t.Fatalf("page css = %q", pg.CSS)
@@ -186,7 +192,7 @@ func TestStampToWebsiteAndWebMode(t *testing.T) {
 	press(m, "e")
 	typeStr(m, "zzz")
 	press(m, "ctrl+z")
-	if strings.Contains(m.web.edit.text(), "zzz") {
+	if strings.Contains(m.buf.Text(), "zzz") {
 		t.Fatalf("Ctrl+Z should take the typing back")
 	}
 	press(m, "esc")
@@ -230,4 +236,109 @@ func TestVideoHost(t *testing.T) {
 	if got := videoAddr("//www.youtube.com/embed/abc?rel=0"); got != "https://www.youtube.com/watch?v=abc" {
 		t.Fatalf("videoAddr = %s", got)
 	}
+}
+
+// The editor is sy's own: Emmet expands on Tab, Ctrl+T puts in parts of a
+// page (a button to a page asks which), its lines are centred, and keys
+// that open files are kept out.
+func TestWebEditorEmmetAndParts(t *testing.T) {
+	web := t.TempDir()
+	t.Setenv("SY_WEB_DIR", web)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := newTest(t, "")
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	m.setMode(webMode)
+	m.webNewSite("Tools")
+	d := m.web.doc
+	d.site.Pages = append(d.site.Pages, &sitePage{Name: "shed", Title: "The Shed", HTML: "<p>x</p>"})
+	press(m, "e")
+	press(m, "ctrl+end")
+	press(m, "end")
+	press(m, "enter")
+	typeStr(m, "ul>li*2")
+	press(m, "tab")
+	if got := m.buf.Text(); !strings.Contains(got, "<ul>") || strings.Count(got, "<li>") != 2 {
+		t.Fatalf("Tab should expand ul>li*2:\n%s", got)
+	}
+	press(m, "ctrl+end")
+	press(m, "end")
+	press(m, "enter")
+	press(m, "ctrl+t")
+	if m.picker == nil {
+		t.Fatalf("Ctrl+T should list the parts")
+	}
+	press(m, "enter") // Button to a page
+	if m.picker == nil {
+		t.Fatalf("a button to a page should ask which page")
+	}
+	press(m, "down")
+	press(m, "enter") // The Shed
+	if got := m.buf.Text(); !strings.Contains(got, `<a class="button" href="shed">The Shed</a>`) {
+		t.Fatalf("the button was not put in:\n%s", got)
+	}
+	press(m, "ctrl+o") // would open the file manager: kept out
+	if m.showTree {
+		t.Fatalf("Ctrl+O must not open files while a page is edited")
+	}
+	// centred: a short line sits in the middle of the box
+	box := ansi.Strip(m.webEditBox())
+	for _, row := range strings.Split(box, "\n") {
+		if strings.Contains(row, "<ul>") {
+			l := strings.Index(row, "<ul>")
+			mid := len([]rune(row)) / 2
+			if i := len([]rune(row[:l])); i < mid-20 || i > mid {
+				t.Fatalf("<ul> should be near the middle of its row (at %d of %d):\n%s", i, len([]rune(row)), row)
+			}
+		}
+	}
+	press(m, "esc")
+	if m.web.edit != nil {
+		t.Fatalf("Esc should close the editor")
+	}
+	idx, _ := os.ReadFile(filepath.Join(web, "tools", "index.html"))
+	if !strings.Contains(string(idx), `<a class="button" href="shed.html">The Shed</a>`) {
+		t.Fatalf("the button should be in the web page:\n%s", idx)
+	}
+	L := layoutMarkup(m.webPage().HTML, 60)
+	found := false
+	for _, ln := range L.lines {
+		for _, r := range ln.runs {
+			if r.st == wsButton && strings.Contains(r.text, "The\u00a0Shed") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("the button should be drawn as a button in Web mode")
+	}
+	// CSS: Emmet's abbreviations there too
+	press(m, "s")
+	press(m, "ctrl+end")
+	press(m, "end")
+	press(m, "enter")
+	typeStr(m, ".x{")
+	press(m, "enter")
+	typeStr(m, "m10")
+	press(m, "tab")
+	if got := m.buf.Text(); !strings.Contains(got, "margin: 10px;") {
+		t.Fatalf("m10 + Tab should give margin: 10px;\n%s", got[max(0, len(got)-200):])
+	}
+	press(m, "esc")
+}
+
+// The address line edits like a text field.
+func TestWebAddressLine(t *testing.T) {
+	t.Setenv("SY_WEB_DIR", t.TempDir())
+	m := newTest(t, "")
+	m.setMode(webMode)
+	press(m, "ctrl+l")
+	typeStr(m, "exaple.com")
+	for i := 0; i < 7; i++ {
+		press(m, "left")
+	}
+	typeStr(m, "m")
+	if got := string(m.web.input.text); got != "example.com" {
+		t.Fatalf("got %q", got)
+	}
+	press(m, "esc")
 }
