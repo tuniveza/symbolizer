@@ -21,6 +21,11 @@ package main
 //
 // The mouse: a click chooses a block, a click on the chosen one changes its
 // words; in the look panel a click chooses a line, and on its value changes it.
+// Drag and drop (the owner asked, 19 Dec 2026; web_drag.go): drag a block up
+// or down the page to move it, or drag a part from the tray beside the page
+// (a heading, words, a button, a picture, a card …) onto the page to add it
+// there. A glowing line shows where it lands; a click on a part in the tray
+// puts it under the chosen block.
 //
 // Every change is written into the markup or the CSS (web_src.go,
 // web_css.go), saved, and the web pages written again. The text view shows
@@ -42,6 +47,10 @@ type webPageEdit struct {
 	look       *webLook
 	undo, redo []webSnap
 	delAsk     bool
+
+	press *webPress // the mouse held down on a block or a part (web_drag.go)
+	trayW int       // the parts tray's width, as drawn (0: none)
+	trayY int       // where its first part was drawn
 
 	rowLine        []int // what each row drawn is: a layout line, or -2-k: the field's row k
 	fieldX, fieldW int   // where the field's words were drawn
@@ -70,7 +79,7 @@ func (m *Model) webPageOn() {
 	}
 	w.pe.sel = max(0, min(w.pe.sel, len(L.units)-1))
 	m.webSeeUnit()
-	m.say("Page editing: ↑↓ choose a block · Enter or type changes its words · Alt+S its look · Ctrl+T add · Esc done.")
+	m.say("Page editing: ↑↓ choose a block · Enter or type changes its words · drag blocks, or parts from the tray · Alt+S its look · Esc done.")
 }
 
 // ---- what is chosen ---------------------------------------------------------------------------
@@ -706,26 +715,35 @@ func (m *Model) webAddMenu() {
 	m.picker = p
 }
 
-func (m *Model) webAddPart(pt webPart, pg *sitePage) {
+func (m *Model) webAddPart(pt webPart, pg *sitePage) { m.webInsertPart(pt, pg, nil, true) }
+
+// webInsertPart puts part pt in beside block near (nil: the chosen one):
+// under it (after) or above it; pg is the page a button goes to.
+func (m *Model) webInsertPart(pt webPart, pg *sitePage, near *elRef, after bool) {
 	d := m.web.doc
-	p, e, _ := m.webChosen()
+	p, e, all := m.webChosen()
 	if p == nil {
 		return
+	}
+	if near != nil {
+		_, all = srcTree(p.HTML)
+		e = findSrc(all, *near)
 	}
 	text := partText(pt, pg, d.site)
 	typeHere := strings.Contains(text, "¦")
 	text = strings.Replace(text, "¦", "", 1)
-	after := e
+	beside := e
 	if e != nil && pt.name != "Another list item" { // a part goes beside the list, table … the block is in
-		for after.parent != nil && after.parent.parent != nil && insideOnly[after.parent.ref.tag] {
-			after = after.parent
-		}
-		if insideOnly[after.ref.tag] && after.parent != nil && after.parent.parent != nil {
-			after = after.parent
-		}
+		beside = liftOut(e, "")
 	}
 	m.webSnapshot()
-	out, at := srcInsertAfter(p.HTML, after, text)
+	var out string
+	var at int
+	if after || beside == nil {
+		out, at = srcInsertAfter(p.HTML, beside, text)
+	} else {
+		out, at = srcInsertBefore(p.HTML, beside, text)
+	}
 	p.HTML = out
 	m.webChanged(at, "Added: "+strings.ToLower(pt.name)+".")
 	if typeHere {
@@ -736,6 +754,15 @@ func (m *Model) webAddPart(pt webPart, pg *sitePage) {
 			}
 		}
 	}
+}
+
+// liftOut is the block e is in that something with tag can go beside: a
+// list item goes beside list items, anything else beside the list.
+func liftOut(e *srcEl, tag string) *srcEl {
+	for insideOnly[e.ref.tag] && e.ref.tag != tag && e.parent != nil && e.parent.parent != nil {
+		e = e.parent
+	}
+	return e
 }
 
 // insideOnly: tags that belong inside another (a list, a table, a fold-out, a picture)
@@ -881,6 +908,10 @@ func (m *Model) webPageClick(ms tea.Mouse) bool {
 		m.webLookClick(ms)
 		return true
 	}
+	if pe.look == nil && pe.trayW > 0 && ms.X >= m.width-pe.trayW {
+		m.webTrayPress(ms) // the parts tray (web_drag.go)
+		return true
+	}
 	i := w.doc.scroll + ms.Y - w.bodyY
 	if ms.Y < w.bodyY || i < 0 || i >= len(pe.rowLine) {
 		return true
@@ -908,12 +939,13 @@ func (m *Model) webPageClick(ms tea.Mouse) bool {
 		return true
 	}
 	u := L.lines[line].unit
-	if u == pe.sel {
-		m.webFieldOpen("", false)
-		return true
+	// a block pressed: chosen now; let go where it was, a click (on the
+	// chosen one: its words); dragged, it moves (web_drag.go)
+	pe.press = &webPress{x: ms.X, y: ms.Y, unit: u, part: -1, wasSel: u == pe.sel}
+	if u != pe.sel {
+		pe.sel = u
+		m.webSayUnit()
 	}
-	pe.sel = u
-	m.webSayUnit()
 	return true
 }
 
@@ -968,7 +1000,15 @@ func (m *Model) webPageAll(L *webLayout, cw int, bg string) []string {
 	}
 	tint := mixHex(bg, cEmber, 0.13)
 	mark := sgr(cEmber, bg, true, false, false) + "▌" + ansiReset
+	drop, dropAt := m.webDropRow(L) // a drag: the line where it lands (web_drag.go)
 	for i := 0; i < len(L.lines); i++ {
+		if drop && i == dropAt {
+			rows = append(rows, m.webDropLine(cw, bg))
+			pe.rowLine = append(pe.rowLine, -1)
+			if len(L.lines[i].runs) == 0 { // it takes a blank line's place
+				continue
+			}
+		}
 		in := i >= sel[0] && i <= sel[1]
 		if in && pe.field != nil {
 			for k, r := range m.webFieldRows(cw, bg) {
@@ -984,6 +1024,10 @@ func (m *Model) webPageAll(L *webLayout, cw int, bg string) []string {
 			rows = append(rows, "  "+L.paint(i, cw-2, -1, bg))
 		}
 		pe.rowLine = append(pe.rowLine, i)
+	}
+	if drop && dropAt >= len(L.lines) {
+		rows = append(rows, m.webDropLine(cw, bg))
+		pe.rowLine = append(pe.rowLine, -1)
 	}
 	if len(L.units) == 0 && pe.field == nil {
 		rows = append(rows, webCentre(sgr(cDim, bg, false, true, false)+"Ctrl+T adds a heading, words, a button, a picture …", cw, bg))
@@ -1053,8 +1097,8 @@ func (m *Model) webPageSets() [][]string {
 		return [][]string{{"↑↓ choose", "← → change", "Enter next", "Esc done", "Ctrl+Z undo", "Alt+O see it in the browser"}, {"↑↓ choose", "← → change", "Esc done"}}
 	}
 	return [][]string{
-		{"↑↓ choose", "Enter or type: its words", "Alt+S look", "Ctrl+T add", "Alt+↑↓ move", "Delete take out", "Alt+K kind", "Alt+G site look", "Alt+E markup", "Ctrl+Z undo", "Esc done"},
-		{"↑↓ choose", "Enter words", "Alt+S look", "Ctrl+T add", "Alt+↑↓ move", "Delete", "Esc done"},
+		{"↑↓ choose", "Enter or type: its words", "drag to move", "Alt+S look", "Ctrl+T add", "Alt+↑↓ move", "Delete take out", "Alt+K kind", "Alt+G site look", "Alt+E markup", "Ctrl+Z undo", "Esc done"},
+		{"↑↓ choose", "Enter words", "drag to move", "Alt+S look", "Ctrl+T add", "Delete", "Esc done"},
 		{"↑↓", "Enter", "Alt+S", "Ctrl+T", "Esc"},
 	}
 }

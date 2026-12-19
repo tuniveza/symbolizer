@@ -294,12 +294,122 @@ func TestWebPageTypeAndEsc(t *testing.T) {
 	w := m.web
 	L := m.webLayout()
 	row := L.unitRows[0][0] - d.scroll + w.bodyY
-	m.Update(tea.MouseClickMsg(tea.Mouse{X: w.colX + w.colW/2, Y: row, Button: tea.MouseLeft}))
+	click := func(x, y int) {
+		m.Update(tea.MouseClickMsg(tea.Mouse{X: x, Y: y, Button: tea.MouseLeft}))
+		m.Update(tea.MouseReleaseMsg(tea.Mouse{X: x, Y: y, Button: tea.MouseLeft}))
+	}
+	click(w.colX+w.colW/2, row)
 	if ref, _ := m.webUnit(); ref != (elRef{"h1", 0}) {
 		t.Fatalf("a click should choose the heading, got %v", ref)
 	}
-	m.Update(tea.MouseClickMsg(tea.Mouse{X: w.colX + w.colW/2, Y: row, Button: tea.MouseLeft}))
+	click(w.colX+w.colW/2, row)
 	if m.web.pe.field == nil {
 		t.Fatalf("a click on the chosen block should open its words")
+	}
+}
+
+func TestSrcMoveTo(t *testing.T) {
+	src := "<h1>A</h1>\n<p>B</p>\n<ul>\n  <li>x</li>\n  <li>y</li>\n</ul>\n<p>C</p>"
+	_, all := srcTree(src)
+	c, h := findSrc(all, elRef{"p", 1}), findSrc(all, elRef{"h1", 0})
+	out, at, why := srcMoveTo(src, c, h, false)
+	if why != "" || out != "<p>C</p>\n<h1>A</h1>\n<p>B</p>\n<ul>\n  <li>x</li>\n  <li>y</li>\n</ul>\n" || !strings.HasPrefix(out[at:], "<p>C") {
+		t.Fatalf("C above A:\n%q (at %d, %s)", out, at, why)
+	}
+	out, at, why = srcMoveTo(src, h, c, true)
+	if why != "" || !strings.HasSuffix(out, "<p>C</p>\n<h1>A</h1>") || !strings.HasPrefix(out[at:], "<h1>A") {
+		t.Fatalf("A under C (the last line):\n%q (at %d, %s)", out, at, why)
+	}
+	y, b := findSrc(all, elRef{"li", 1}), findSrc(all, elRef{"p", 0})
+	out, _, why = srcMoveTo(src, b, y, false) // beside the list's items: no, beside the list (liftOut does that)
+	if why != "" || !strings.Contains(out, "  <p>B</p>\n  <li>y</li>") {
+		t.Fatalf("srcMoveTo itself puts it where asked:\n%s", out)
+	}
+	if _, _, why := srcMoveTo(src, b, b, true); why == "" {
+		t.Fatalf("a block cannot go beside itself")
+	}
+}
+
+// Drag a block to move it; drag a part from the tray onto the page; a click on a part adds it.
+func TestWebPageDragAndDrop(t *testing.T) {
+	m := newPageEditTest(t)
+	d := m.web.doc
+	page := func() string { return d.site.page(d.page).HTML }
+	press(m, "w")
+	m.View()
+	w := m.web
+	pe := w.pe
+	L := m.webLayout()
+	rowOf := func(u int) int { return L.unitRows[u][0] - d.scroll + w.bodyY }
+	x := w.colX + w.colW/2
+	drag := func(x0, y0, x1, y1 int) {
+		m.Update(tea.MouseClickMsg(tea.Mouse{X: x0, Y: y0, Button: tea.MouseLeft}))
+		m.View()
+		m.Update(tea.MouseMotionMsg(tea.Mouse{X: x1, Y: y1, Button: tea.MouseLeft}))
+		screen := ansi.Strip(m.View().Content)
+		if !strings.Contains(screen, "here ✦") {
+			t.Fatalf("a glowing line should show where it lands:\n%s", screen)
+		}
+		m.Update(tea.MouseReleaseMsg(tea.Mouse{X: x1, Y: y1, Button: tea.MouseLeft}))
+		m.View()
+		L = m.webLayout()
+	}
+	if pe.trayW == 0 {
+		t.Fatalf("the parts tray should show beside the page")
+	}
+	// "Second" dragged up onto the big heading: it goes above it
+	drag(x, rowOf(2), x, rowOf(0))
+	if !strings.HasPrefix(page(), "<p>Second</p>\n<h1>Garden</h1>\n<p>Old words</p>") {
+		t.Fatalf("Second should be at the top:\n%s", page())
+	}
+	if ref, _ := m.webUnit(); ref != (elRef{"p", 0}) {
+		t.Fatalf("the moved block should stay chosen, got %v", ref)
+	}
+	press(m, "ctrl+z")
+	L = m.webLayout()
+	if !strings.HasPrefix(page(), "<h1>Garden</h1>") {
+		t.Fatalf("Ctrl+Z should put it back:\n%s", page())
+	}
+	// a Heading from the tray dropped on the last paragraph: it goes under it
+	m.View()
+	heading := -1
+	for i, pt := range webMarkupParts {
+		if pt.name == "Heading" {
+			heading = i
+		}
+	}
+	tx := m.width - pe.trayW/2
+	drag(tx, pe.trayY+heading, x, rowOf(2))
+	if pe.field == nil {
+		t.Fatalf("the dropped heading's words should be ready to type")
+	}
+	typeStr(m, "Flowers")
+	press(m, "enter")
+	if !strings.HasSuffix(strings.TrimSpace(page()), "<p>Second</p>\n<h2>Flowers</h2>") {
+		t.Fatalf("the heading should go under the last paragraph:\n%s", page())
+	}
+	// a click on a part: under the chosen block
+	press(m, "home")
+	m.View()
+	divider := -1
+	for i, pt := range webMarkupParts {
+		if pt.name == "Divider" {
+			divider = i
+		}
+	}
+	m.Update(tea.MouseClickMsg(tea.Mouse{X: tx, Y: pe.trayY + divider, Button: tea.MouseLeft}))
+	m.Update(tea.MouseReleaseMsg(tea.Mouse{X: tx, Y: pe.trayY + divider, Button: tea.MouseLeft}))
+	if !strings.HasPrefix(page(), "<h1>Garden</h1>\n<hr>\n<p>Old words</p>") {
+		t.Fatalf("a click on Divider should put it under the heading:\n%s", page())
+	}
+	// let go over the tray: nothing
+	before := page()
+	m.View()
+	L = m.webLayout()
+	m.Update(tea.MouseClickMsg(tea.Mouse{X: x, Y: rowOf(1), Button: tea.MouseLeft}))
+	m.Update(tea.MouseMotionMsg(tea.Mouse{X: tx, Y: rowOf(1) + 3, Button: tea.MouseLeft}))
+	m.Update(tea.MouseReleaseMsg(tea.Mouse{X: tx, Y: rowOf(1) + 3, Button: tea.MouseLeft}))
+	if page() != before {
+		t.Fatalf("letting go over the tray should change nothing:\n%s", page())
 	}
 }

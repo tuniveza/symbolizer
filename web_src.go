@@ -513,3 +513,65 @@ func markupOfWords(s string) string {
 	walk(0, len(rs))
 	return b.String()
 }
+
+// srcInsertBefore puts text (markup, maybe many lines) just above e, as the
+// element before it; at is where it starts.
+func srcInsertBefore(markup string, e *srcEl, text string) (string, int) {
+	if from, _, ok := ownLines(markup, e); ok {
+		ind := indentAt(markup, e.start)
+		piece := ind + strings.ReplaceAll(text, "\n", "\n"+ind) + "\n"
+		return markup[:from] + piece + markup[from:], from + len(ind)
+	}
+	text = strings.ReplaceAll(text, "\n", " ")
+	return markup[:e.start] + text + " " + markup[e.start:], e.start
+}
+
+// srcMoveTo moves e to just above t (after: just under it); at is where e
+// now starts. why says why it did not move ("" when it did).
+func srcMoveTo(markup string, e, t *srcEl, after bool) (out string, at int, why string) {
+	if t == e || t.start >= e.start && t.end <= e.end {
+		return markup, e.start, "it cannot go inside itself"
+	}
+	cs, ce, eOwn := ownLines(markup, e)
+	if !eOwn { // inside a line: one space beside it goes too
+		if ce < len(markup) && markup[ce] == ' ' {
+			ce++
+		} else if cs > 0 && markup[cs-1] == ' ' {
+			cs--
+		}
+	}
+	ts, te, tOwn := ownLines(markup, t)
+	ip := ts
+	if after {
+		ip = te
+	}
+	if ip >= cs && ip <= ce {
+		return markup, e.start, "it is there already"
+	}
+	raw := markup[e.start:e.end]
+	var piece string
+	off := 0 // where e starts in the piece
+	switch {
+	case tOwn:
+		ind := indentAt(markup, t.start)
+		old := indentAt(markup, e.start)
+		lines := strings.Split(raw, "\n")
+		for i := 1; i < len(lines); i++ { // its own lines keep their place under it
+			lines[i] = ind + strings.TrimPrefix(lines[i], old)
+		}
+		piece = ind + strings.Join(lines, "\n") + "\n"
+		off = len(ind)
+		if after && te > 0 && markup[te-1] != '\n' { // the last line, with no line break
+			piece = "\n" + strings.TrimSuffix(piece, "\n")
+			off++
+		}
+	case after:
+		piece, off = " "+raw, 1
+	default:
+		piece = raw + " "
+	}
+	if ip < cs {
+		return markup[:ip] + piece + markup[ip:cs] + markup[ce:], ip + off, ""
+	}
+	return markup[:cs] + markup[ce:ip] + piece + markup[ip:], ip - (ce - cs) + off, ""
+}

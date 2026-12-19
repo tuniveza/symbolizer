@@ -198,7 +198,7 @@ Your websites live in `~/web`, each one a single `.website` file.\
 Pages from the internet open here too, as calm centred text.
 
 <div align="center">
-<img src="docs/media/web.gif" alt="Web mode: a website's page edited on the page. A paragraph chosen and its words typed in place, its colour picked in the look panel, a heading added under it and moved up" width="880">
+<img src="docs/media/web.gif" alt="Web mode: a website's page edited on the page. A paragraph's words typed in place, its colour picked in the look panel, a heading dragged in from the parts tray, and a block dragged to a new place" width="880">
 </div>
 
 **Edit on the page**\
@@ -207,6 +207,12 @@ Press **W** on any page of your site.\
 Type, and its words change right there.\
 `**bold**`, `*slanted*` and `[words](page)` are all the markup you need.
 
+**Drag and drop**\
+**Drag a block** up or down the page to move it.\
+A tray of parts sits beside the page: headings, words, buttons, pictures, cards, tables.\
+**Drag a part** onto the page, and it goes in where the line glows.\
+Its words are ready to type.
+
 | Key | |
 |:---:|:---|
 | **W** | edit on the page |
@@ -214,6 +220,7 @@ Type, and its words change right there.\
 | **Alt&nbsp;+&nbsp;S** | its look: colours, size, font, spacing, corners, border, width, shadow |
 | **Alt&nbsp;+&nbsp;G** | the whole site's look |
 | **Ctrl&nbsp;+&nbsp;T** | add a block: a heading, words, a button to a page, a card, a table … |
+| **Drag** | move a block, or bring a part in from the tray |
 | **Alt&nbsp;+&nbsp;↑&nbsp;↓** | move it up or down |
 | **Alt&nbsp;+&nbsp;K** | make it a heading, a paragraph or a quote |
 | **Delete** | take it out (press twice) |
