@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -73,3 +74,32 @@ func TestDesignQClosesContainer(t *testing.T) {
 		t.Fatalf("typing q while writing should write it")
 	}
 }
+
+// Alt, Alt, B goes back to Design mode from another mode, to the structure
+// chosen there last; in Design it is not taken.
+func TestAltAltBBackToDesign(t *testing.T) {
+	m, c := sectionsScene(t)
+	d := m.ds()
+	o := c[kDrawer]
+	d.sel = o.ID
+	m.designBackSel = o.ID
+	m.setMode(0) // as when a note opens in Text mode
+	d.sel = -1
+	m.altAltAt = time.Now()
+	press(m, "b")
+	if !m.inDesign() {
+		t.Fatalf("Alt, Alt, B should go back to Design mode, mode %d", m.mode)
+	}
+	if m.ds().sel != o.ID {
+		t.Fatalf("the drawer unit should be chosen again, sel %d", m.ds().sel)
+	}
+	if m.inBrick() {
+		t.Fatalf("Alt, Alt, B no longer opens brick mode")
+	}
+	m.altAltAt = time.Now()
+	press(m, "b") // in Design: B as always, no mode change
+	if !m.inDesign() {
+		t.Fatalf("in Design, Alt, Alt, B must stay in Design")
+	}
+}
+

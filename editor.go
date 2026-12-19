@@ -127,14 +127,15 @@ type Model struct {
 	paneDraw    *rect // the panel being drawn now
 
 	// tab switch mode (tabmode.go)
-	tabMode     bool
-	tabModeFrom int
-	altTap      bool      // Left Alt is down with no other key yet (a tap ends tab mode)
-	altTapAt    time.Time // when Left Alt was last tapped on its own (twice quickly arms altAltAt)
-	altAltAt    time.Time // Alt was tapped twice: a B straight after switches to brick mode (tabmode.go)
-	tabDownAt   time.Time // when Down was last pressed in tab mode (twice quickly chooses)
-	tabDownFrom int       // the tab chosen before that Down
-	eatEnterAt  time.Time // Enter chose a tab: a quick second Enter is not typed
+	tabMode       bool
+	tabModeFrom   int
+	altTap        bool      // Left Alt is down with no other key yet (a tap ends tab mode)
+	altTapAt      time.Time // when Left Alt was last tapped on its own (twice quickly arms altAltAt)
+	altAltAt      time.Time // Alt was tapped twice: a B straight after goes back to Design mode (tabmode.go)
+	designBackSel int       // the structure Design last opened another mode or file from, or -1 (tabmode.go)
+	tabDownAt     time.Time // when Down was last pressed in tab mode (twice quickly chooses)
+	tabDownFrom   int       // the tab chosen before that Down
+	eatEnterAt    time.Time // Enter chose a tab: a quick second Enter is not typed
 
 	// what was last written to the last-open file (lastopen.go)
 	lastOpen struct {
@@ -608,7 +609,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil // a modifier on its own does nothing (and keeps the message line)
 		}
 		if cmd, done := m.altAltKey(msg.Key()); done {
-			return cmd // Alt tapped twice, then B: brick mode (tabmode.go)
+			return cmd // Alt tapped twice, then B: back to Design mode (tabmode.go)
 		}
 		if m.undoFolderKey(keyName(msg.Key())) {
 			return nil // Left straight after opening a folder undoes it (session_folder.go)

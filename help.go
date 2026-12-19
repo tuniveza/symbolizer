@@ -288,7 +288,7 @@ var helpGroups = []helpGroup{
 		{"Alt + P", "the panel takes the keys: Left / Right pick a fix, Enter writes it in, B bytes of the cursor's line, S save the bits · Esc gives the keys back"},
 		{"The builder's mouse", "click the toolbar (Run, Check, Add, Change, Remove, Bundle, Layout, Text, GPU builder) · click a block to choose it, twice to change its words · drag blocks to move them, drag bricks from the tray to where they go · ⊞ Layout: the window drawn in text: drag its things, click one to give it an action"},
 		{"Alt + B", "the builder: the program as blocks, and a tray of only the bricks that fit there · ↑↓ pick · Enter add (Tab: after, inside, before) · E change its words · Del remove · Shift + ↑↓ choose several, G bundle them into a block of your own · Alt + B the text again · a program with a window shows it live, bottom right, with a text border, and it follows every block · type words in the tray (say hello twice) and brick offers the block it reads them as, then the bricks they point at"},
-		{"Alt, Alt, then B", "tap Left Alt twice, then press B: brick mode, from any mode"},
+		{"Alt, Alt, then B", "tap Left Alt twice, then press B: back to Design mode, at the structure chosen there last (from any other mode)"},
 		{"F12", "brick learning on / off (in every mode)"},
 		{"AltGr + D / V", "brick learns from your diary on / off (it stays on your PC) · the brains' voices on / off"},
 		{"Lines that build", "write hello in red · wait 2 seconds · write goodbye in blue at the bottom · repeat 3 times: write hi"},

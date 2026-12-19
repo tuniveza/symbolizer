@@ -174,7 +174,11 @@ func (m *Model) altTapRelease(k tea.Key) bool {
 // altThenKey is how soon after Alt tapped twice the next key must come.
 const altThenKey = 1500 * time.Millisecond
 
-// altAltKey: Alt tapped twice, then B, switches to brick mode from any mode.
+// altAltKey: Alt tapped twice, then B, goes back to Design mode from any
+// other mode, to the structure chosen there last (the owner asked, 19 Dec
+// 2026: when Design takes you to another mode or file, "double Alt + B"
+// goes back). The board, its open containers and an open notepad are as
+// they were left. In Design mode itself B does what it always does.
 // Any other key straight after does what it always does.
 func (m *Model) altAltKey(k tea.Key) (tea.Cmd, bool) {
 	if m.altAltAt.IsZero() {
@@ -182,15 +186,28 @@ func (m *Model) altAltKey(k tea.Key) (tea.Cmd, bool) {
 	}
 	quick := time.Since(m.altAltAt) < altThenKey
 	m.altAltAt = time.Time{}
-	if !quick || keyName(k) != "b" || m.prompt != pNone || m.help || m.learn != nil {
+	if !quick || keyName(k) != "b" || m.prompt != pNone || m.help || m.learn != nil || m.inDesign() {
 		return nil, false
 	}
-	m.themeOpen = false
-	if m.inBrick() {
-		m.say("Already in brick mode. Alt+M switches to another mode.")
-		return nil, true
+	return m.backToDesign(), true
+}
+
+// backToDesign switches to Design mode and shows the structure chosen last.
+func (m *Model) backToDesign() tea.Cmd {
+	m.themeOpen, m.modesOpen, m.picker = false, false, nil
+	cmd := m.setMode(designMode)
+	d := m.ds()
+	if d.sel < 0 && m.designBackSel > 0 {
+		d.sel = m.designBackSel // the container Design opened the other mode from
 	}
-	return m.setMode(brickMode), true
+	if o := d.byID(d.sel); o != nil {
+		m.centreOn(o)
+		m.say("Back in Design mode, at " + octName(o) + ".")
+	} else {
+		d.sel = -1
+		m.say("Back in Design mode.")
+	}
+	return cmd
 }
 
 // endTabMode leaves tab mode on the file now chosen.

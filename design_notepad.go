@@ -757,6 +757,7 @@ func (m *Model) padViewOpenNote() tea.Cmd {
 		return nil
 	}
 	m.ds().save()
+	m.designBackSel = m.ds().sel // Alt, Alt, B comes back here (tabmode.go)
 	cmd := m.setMode(0)
 	return tea.Batch(cmd, m.openPath(r.Path))
 }
@@ -774,6 +775,7 @@ func (m *Model) padViewDraw() tea.Cmd {
 		return nil
 	}
 	m.ds().save()
+	m.designBackSel = m.ds().sel // Alt, Alt, B comes back here (tabmode.go)
 	cmd := m.setMode(drawMode)
 	if !m.drawOpenNote(r) {
 		return cmd
