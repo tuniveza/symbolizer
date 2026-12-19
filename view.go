@@ -191,6 +191,9 @@ func (m *Model) View() tea.View {
 	if m.learn != nil {
 		content = m.overlay(content, m.learnBox()) // learn.go
 	}
+	if m.inStamp() && m.stamp != nil && m.stamp.menu && !m.help && m.picker == nil && !m.stampTableOn() {
+		content = m.stampMenuOverlay(content) // the Ctrl+T panel (stamp_point.go)
+	}
 	if !m.help && m.picker == nil && !m.modesOpen && !m.themeOpen && m.learn == nil && !m.tabMode && !m.diaryViewer() && !m.inDesign() && !m.inManager() && !m.inCodex() && !m.inDraw() && !m.inRead() && !m.inWeb() && !(m.read != nil && m.read.panel && m.read.focus) && !(m.treeFocus && m.showTree) {
 		content = m.overlaySuggest(content) // suggest.go
 	}

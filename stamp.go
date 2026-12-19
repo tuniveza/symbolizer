@@ -26,10 +26,17 @@ package main
 // The keys (stampKey):
 //
 //	Alt+1 title · Alt+2 text · Alt+3 table (on a table: edit it) · Alt+4 diagram · Alt+5 footer · Alt+0 unstamp
-//	Ctrl+T the stamp menu · Alt+Shift+A stamp the rest · Alt+Shift+C make the codex
+//	Ctrl+T the stamp panel · Alt+Shift+A stamp the rest · Alt+Shift+C make the codex
 //	Alt+Shift+W make a web page (site_out.go)
 //
 // No function keys: they are hard to reach on a laptop (the user asked, 12 Dec 2026).
+//
+// By pointing (the owner asked, 19 Dec 2026, for stamping that is "more
+// textual graphical"; stamp_point.go, stamp_bar.go):
+//
+//	the toolbar   every stamp a button in its colour: a click stamps the paragraph, or the highlighted lines
+//	Ctrl+T        a panel with a drawing of every frame; a key or a click on a row chooses
+//	drag a frame  its top (the stamp line) moves where the area starts; its bottom where it ends
 //
 // The table editor is in stamp_table.go. Diagrams will come from Draw mode.
 
@@ -155,8 +162,12 @@ type stampState struct {
 	roles []int8 // each line: its place in its area's frame (stamp_look.go)
 	trole []int8 // each line of a table: 1 its header row, 2 the line under it, 3 a row
 	tab   []int  // each line of a table (and its stamp and closing line): the table's first row
-	menu  bool   // Ctrl+T: the next key is a choice from the stamp menu
+	menu  bool   // Ctrl+T: the next key is a choice from the stamp menu (its panel: stamp_point.go)
 	tbl   *stampTable
+
+	barHits  []stampBarHit  // the toolbar's buttons (stamp_bar.go)
+	menuHits []stampMenuHit // the menu panel's rows, on screen (stamp_point.go)
+	drag     *stampDrag     // a frame's edge being dragged (stamp_point.go)
 }
 
 func (m *Model) sp() *stampState {
@@ -241,8 +252,6 @@ func (m *Model) stampNotHere() {
 
 // ---- keys ----------------------------------------------------------------------------
 
-const stampMenuWords = "Stamp:  1 ◆ title · 2 ¶ text · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer · 0 unstamp · A stamp the rest · C codex pages · W web page · Esc nothing"
-
 func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 	s := m.sp()
 	if s.tbl != nil {
@@ -268,13 +277,15 @@ func (m *Model) stampKey(k tea.Key) (tea.Cmd, bool) {
 		case "w":
 			return m.stampToWebsite(), true // site_out.go
 		}
-		m.say("Nothing stamped.")
+		if name != "esc" {
+			m.say("Nothing stamped.")
+		}
 		return nil, true
 	}
 	switch name {
 	case "ctrl+t":
-		s.menu = true
-		m.say(stampMenuWords)
+		s.menu = true // the panel shows (stamp_point.go)
+		m.msg = ""
 		return nil, true
 	case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5":
 		return m.stampHere(int(name[4] - '1')), true
@@ -423,6 +434,9 @@ func (m *Model) stampHere(kind int) tea.Cmd {
 		return nil
 	}
 	b := m.buf
+	if from, to, ok := m.stampSelLines(); ok {
+		return m.stampLines(kind, from, to) // exactly the highlighted lines (stamp_point.go)
+	}
 	_, r := m.stampTarget()
 	at := -1 // a stamp to change
 	if _, ok := stampMarker(b.Lines[r]); ok {
@@ -915,10 +929,12 @@ func (m *Model) stampOpened() tea.Cmd {
 var stampHelp = helpGroup{"Stamper mode", false, []helpLine{
 	{"How it works", "write as in Text mode, in a .stamped file; stamp each area with what it is. Opening a .stamped file goes to Stamper by itself"},
 	{"Text files", "a .txt, .text or .md file is stamped in a copy ending in .stamped; the original never gets stamps and keeps the same text. Leaving Stamper brings the original back"},
-	{"Alt + 1 … 5", "stamp what the cursor is on (its paragraph, or the highlighted lines): 1 ◆ title · 2 ¶ text block · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer. On a stamp: change it"},
+	{"Alt + 1 … 5", "stamp what the cursor is on (its paragraph, or exactly the highlighted lines: stamps inside them go, what follows keeps its stamp): 1 ◆ title · 2 ¶ text block · 3 ╬ table · 4 ◇ diagram · 5 ▁ footer. On a stamp: change it"},
+	{"The toolbar", "every stamp is a button in its own colour, under the text: click one to stamp the paragraph the cursor is in, or the highlighted lines. Unstamp, Ctrl + T and the rest are buttons too"},
+	{"Drag a frame", "drag a frame's top (the stamp's line) up or down: the area starts there. Drag its bottom (the blank line under it): the area ends there. A text block's bottom moves the next stamp. One drag is one Ctrl + Z. Tables keep their own editor"},
 	{"Alt + 0", "take the stamp off (the words stay)"},
 	{"Tab / Shift + Tab", "go to the next / previous element: each stamped area, and each paragraph not stamped yet"},
-	{"Ctrl + T", "the stamp menu: every choice, one key each"},
+	{"Ctrl + T", "the stamp panel: a small drawing of every frame with its key, and unstamp, stamp the rest, codex and web page. A key or a click on a row chooses; Esc closes"},
 	{"Alt + Shift + A", "stamp the rest: each page's first paragraph a title, every other paragraph a text block, an empty footer on a last page without one. Tables and diagrams are only stamped by hand"},
 	{"Alt + Shift + C", "make codex pages: one per stamped page (title at the top, blocks in the middle, footer at the bottom). It asks which codex they go in: a new one or any you have, the last one used first. Again: replaces only the pages this file put there"},
 	{"Alt + Shift + W", "make a one-page website: the stamped pages, one after the other, become a .website file in ~/web (Web mode opens it) and a real web page beside it, in ~/web/<name>/: Emberistal, everything centred. Nothing stamped (or not finished): the words are read for what they are (headings, lists, tables, quotes …). Again: writes the same website again"},

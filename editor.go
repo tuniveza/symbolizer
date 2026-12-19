@@ -799,6 +799,18 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.stampTableHere(msg.Mouse().Y) {
 			return m.stampTablePress(msg.Mouse()) // Stamper's table editor (stamp_table.go)
 		}
+		if m.inStamp() && !m.help && m.prompt == pNone && m.picker == nil && !m.modesOpen && !m.themeOpen && !m.sessionOpen &&
+			m.learn == nil && !m.tabMode && !(m.showTree && m.tree != nil) && !m.stampTableOn() && msg.Mouse().Button == tea.MouseLeft {
+			if m.sp().menu {
+				return m.stampMenuClick(msg.Mouse().Y) // the Ctrl+T panel (stamp_point.go)
+			}
+			if msg.Mouse().Y == m.height-3 {
+				return m.stampBarClick(msg.Mouse().X) // a toolbar button (stamp_bar.go)
+			}
+			if m.stampPress(msg.Mouse()) {
+				return nil // a frame's edge: it can be dragged (stamp_point.go)
+			}
+		}
 		if m.inCodex() && !m.help && m.prompt == pNone && msg.Mouse().Button == tea.MouseLeft &&
 			msg.Mouse().Y >= m.boardTop() && msg.Mouse().Y < m.boardTop()+m.boardH() {
 			return m.codexClick(msg.Mouse()) // codex_keys.go
@@ -832,6 +844,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.brick != nil && m.brick.bd.drag != nil {
 			return m.builderMotion(msg.Mouse())
 		}
+		if m.stamp != nil && m.stamp.drag != nil {
+			return m.stampDragMotion(msg.Mouse()) // a frame's edge dragged (stamp_point.go)
+		}
 		if m.inCodex() && m.codex != nil && m.codex.drawing {
 			return m.codexDrag(msg.Mouse()) // drawing with the mouse (codex_keys.go)
 		}
@@ -855,6 +870,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.brick != nil && m.brick.bd.drag != nil {
 			return m.builderRelease(msg.Mouse())
+		}
+		if m.stamp != nil && m.stamp.drag != nil {
+			return m.stampDragEnd() // stamp_point.go
 		}
 		if m.dragMargin != "" {
 			return m.marginRelease()
