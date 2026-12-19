@@ -1175,7 +1175,7 @@ func (m *Model) webListRows(h int) []string {
 		} else {
 			add(sgr(cStatusText, bg, false, false, false) + "No websites yet.")
 			add("")
-			add(keyedLine("Alt+Shift+W", "in Stamper makes one from a stamped file", bg))
+			add(keyedLine("Alt+Shift+W", "in Text mode or Stamper makes one from any file", bg))
 			add(keyedLine("Ctrl+N", "starts a new one here", bg))
 			add(keyedLine("Ctrl+L", "opens an address, a .website file or a folder of HTML pages", bg))
 		}
@@ -1394,7 +1394,7 @@ var webHelp = helpGroup{"Web mode", false, []helpLine{
 	{"Ctrl + T in the editor", "put in a part of the page at the cursor: a button to a page (it asks which), a button to an address, a link to a page, a header, navigation to every page, a heading, a table, lists, a card, a picture, a video, a quote, code, a divider, a section, a fold-out, a form, a footer. In the CSS: button, card, nav and phone rules"},
 	{"The CSS beside the page", "C shows / hides it · Shift + ↑↓ or Alt + ↑↓ scroll it"},
 	{"Videos", "Enter on a video (YouTube and other sites) plays it in a floating window over sy · V plays any chosen link as a video · Alt + P pause · Alt + , / Alt + . 10 seconds back / on · Alt + - / Alt + = quieter / louder · Alt + F full screen · Alt + X stop. In the video window mpv's own keys work too: Space, ← →, F, Q"},
-	{"Stamper", "Alt + Shift + W makes the stamped pages a website: a .website file in ~/web and its web pages (Emberistal, everything centred) in a folder beside it"},
+	{"Any file", "Alt + Shift + W in Text mode or Stamper makes the file a one-page website: a .website file in ~/web and its web page (Emberistal, everything centred) in a folder beside it. Its words are read for what they are: title, headings, lists, tables, quotes, code and drawings, links and pictures"},
 }}
 
 // webLinkMode is Alt + L on the chosen link, button or picture: link mode,

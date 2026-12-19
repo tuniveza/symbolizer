@@ -80,7 +80,7 @@ Hold a key and the arrows change what they do. The status bar always says which.
 | **Brick** | Programs written in plain English. [See below](#-brick). |
 | **Design** | A board made of text: rooms with walls, a floor and windows. [See below](#-design). |
 | **Codex** | Books you can play: pages of text, pictures, drawings, symbols and buttons. **E** edits. **Alt + arrows** move a thing. **B** gives any thing a border (16 kinds). **Y** changes a button's look (16 kinds). **+ / −** make any thing bigger or smaller, or drag its corner **◢** with the mouse. Pictures fill their space; **Z** shows one whole. On the cover, **B** picks its frame (gilt, 16 borders, or none) and **Alt+B** every page's border. **Q** goes back to Design when the codex was opened there. |
-| **Stamper** | Stamp titles, text blocks, tables, diagrams and footers. **Alt + Shift + C** makes codex pages; **Alt + Shift + W** makes a website: a `.website` file in `~/web` and real web pages beside it, in Emberistal, everything centred. |
+| **Stamper** | Stamp titles, text blocks, tables, diagrams and footers. **Alt + Shift + C** makes codex pages; **Alt + Shift + W** makes a one-page website: a `.website` file in `~/web` and a real web page beside it, in Emberistal, everything centred. |
 | **Web** | A textual web browser. Your websites in `~/web` and pages from the internet, drawn as centred text in Emberistal colours. **Tab** picks a link, **Enter** follows it; a link to another page of the site just switches page. A folder of HTML pages becomes one `.website` file. Every page can be edited here: **E** its markup, **S** its CSS (shown beside the page), **A** the whole file, **N** a new page. The editor is sy's own, with every Text mode key and Emmet (**Tab** expands `ul>li*3` or `m10`); its lines are centred (**Alt + J** for the left). **← →** switch pages. **Alt + L** on a chosen link, button or picture is link mode: pick the page it goes to (it works on the written web pages too). Each page has a name; **T** renames it and links follow. **Ctrl + T** in it puts in a common part: a button to a page, a header, navigation, a table, a card, a fold-out, a form and more. Videos (YouTube and more) play in a small floating window over sy: **Alt + P** pause, **Alt + , / .** seek, **Alt + X** stop. No function keys. |
 
 <div align="center">
@@ -104,6 +104,7 @@ In Brick mode every word is coloured by what brick reads it as.
 | **Alt + C** | check every line again |
 | **Alt + P** | pick one of the brain's fixes (**Esc** back) |
 | **Alt + B** | the builder: the program as blocks, with a tray of only the bricks that fit |
+| **Alt + Shift + W** | any file (Text mode or Stamper) as a one-page website in `~/web`: its words read for what they are (title, headings, lists, tables, quotes, code, links, pictures) |
 | **Alt, Alt, B** | tap Left Alt twice, then B: back to Design mode, at the structure chosen there last (from any other mode) |
 | **F12** | brick learning on / off, in any mode |
 

@@ -454,50 +454,6 @@ func inlineHTML(s string) string {
 	return b.String()
 }
 
-var olRe = regexp.MustCompile(`^\d+[.)]\s+`)
-
-// wordsMarkup is a text block's words as paragraphs and lists, indented by ind.
-func wordsMarkup(words, ind string) []string {
-	var out []string
-	for _, para := range strings.Split(words, "\n\n") {
-		lines := strings.Split(strings.TrimSpace(para), "\n")
-		if len(lines) == 0 || lines[0] == "" {
-			continue
-		}
-		ul, ol := true, true
-		for _, l := range lines {
-			t := strings.TrimSpace(l)
-			ul = ul && (strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") || strings.HasPrefix(t, "• "))
-			ol = ol && olRe.MatchString(t)
-		}
-		switch {
-		case ul || ol:
-			tag := "ul"
-			if ol && !ul {
-				tag = "ol"
-			}
-			out = append(out, ind+"<"+tag+">")
-			for _, l := range lines {
-				t := strings.TrimSpace(l)
-				if tag == "ul" {
-					_, t, _ = strings.Cut(t, " ")
-				} else {
-					t = olRe.ReplaceAllString(t, "")
-				}
-				out = append(out, ind+"  <li>"+inlineHTML(strings.TrimSpace(t))+"</li>")
-			}
-			out = append(out, ind+"</"+tag+">")
-		default:
-			var parts []string
-			for _, l := range lines {
-				parts = append(parts, inlineHTML(strings.TrimSpace(l)))
-			}
-			out = append(out, ind+"<p>"+strings.Join(parts, "<br>")+"</p>")
-		}
-	}
-	return out
-}
-
 // stampSite makes the stamped pages into a site. dir is the stamped file's folder.
 func stampSite(lines [][]rune, pages []stampPage, dir string) *site {
 	s := &site{Title: stampCodexTitle(lines, pages), CSS: emberistalCSS, Root: dir}
@@ -521,9 +477,7 @@ func stampSite(lines [][]rune, pages []stampPage, dir string) *site {
 				}
 				mk = append(mk, "  <h1>"+strings.Join(parts, "<br>")+"</h1>", "</header>")
 			case skText:
-				mk = append(mk, `<section class="text">`)
-				mk = append(mk, wordsMarkup(stampWords(lines, from, to), "  ")...)
-				mk = append(mk, "</section>")
+				mk = append(mk, textBody(stampWords(lines, from, to))...) // read for what the words are (site_text.go)
 			case skDiagram:
 				var rows []string
 				for r := from; r < to; r++ {
@@ -594,19 +548,19 @@ func stampSiteKey(path string) string {
 // writes the same website again.
 func (m *Model) stampToWebsite() tea.Cmd {
 	if !m.stampFileOK() {
-		m.stampNotHere()
-		return nil
+		return m.websiteFromText("") // any other file: its words read for what they are (site_text.go)
 	}
-	pages, problem, at := stampPages(m.buf.Lines)
-	if problem != "" {
-		m.buf.Cursor = m.buf.Clamp(Pos{at, 0})
-		m.ensureVisible()
-		m.sayErr(problem)
-		return nil
+	pages, problem, _ := stampPages(m.buf.Lines)
+	if problem != "" { // nothing stamped, or the stamps not finished: the words read as they are
+		note := ""
+		if len(stampAreas(m.buf.Lines)) > 0 {
+			note = " The stamps are not finished (" + strings.TrimSuffix(problem, ".") + "), so the words were read as they are."
+		}
+		return m.websiteFromText(note)
 	}
 	m.saveNow()
 	dir, _ := filepath.Abs(filepath.Dir(m.buf.Path))
-	s := stampSite(m.buf.Lines, pages, dir)
+	s := oneStampPage(stampSite(m.buf.Lines, pages, dir), filepath.Base(m.buf.Path)) // one page (site_text.go)
 	key := stampSiteKey(m.buf.Path)
 	out := loadSettings()[key]
 	again := out != "" && fileExists(out)
@@ -628,6 +582,7 @@ func (m *Model) stampToWebsite() tea.Cmd {
 	if again {
 		did = "Updated"
 	}
-	m.say(fmt.Sprintf("%s %s (%s) and its web pages in %s. Alt+M, then Web, opens it.", did, shortPath(out), plural(n, "page"), shortPath(ex)+"/"))
+	_ = n
+	m.say(fmt.Sprintf("%s a one-page website, %s, and its web page in %s. Alt+M, then Web, opens it.", did, shortPath(out), shortPath(ex)+"/"))
 	return nil
 }

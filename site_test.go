@@ -115,8 +115,8 @@ func TestStampToWebsiteAndWebMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(idx), "<h1>My Garden</h1>") || !strings.Contains(string(idx), `href="second-page.html"`) {
-		t.Fatalf("index.html:\n%s", idx)
+	if !strings.Contains(string(idx), "<h1>My Garden</h1>") || !strings.Contains(string(idx), "<h2>Second page</h2>") || !strings.Contains(string(idx), "<li>one</li>") || fileExists(filepath.Join(ex, "second-page.html")) {
+		t.Fatalf("one page, with the second stamp page under the first and the list as a list:\n%s", idx)
 	}
 	css, _ := os.ReadFile(filepath.Join(ex, "style.css"))
 	if !strings.Contains(string(css), "justify-content: center") || !strings.Contains(string(css), "#161616") {
@@ -133,10 +133,10 @@ func TestStampToWebsiteAndWebMode(t *testing.T) {
 	if m.web.doc == nil || m.webPage().Title != "My Garden" {
 		t.Fatalf("Enter should open the website")
 	}
-	press(m, "tab") // the nav is not in the markup: the page has no links …
-	press(m, "]")
+	press(m, "n") // a second page, made in Web mode
+	typeStr(m, "Second page\n")
 	if m.webPage().Name != "second-page" {
-		t.Fatalf("] should show the next page, got %s", m.webPage().Name)
+		t.Fatalf("N should make and show the second page, got %s", m.webPage().Name)
 	}
 	press(m, "backspace")
 	if m.webPage().Name != "index" {
@@ -428,5 +428,56 @@ func TestSetPageLinkKeepsMarkup(t *testing.T) {
 	out, _ = setPageLink(in, 2, "about")
 	if !strings.Contains(out, `<input type="submit" value="Send" data-page="about"/>`) && !strings.Contains(out, `<input type="submit" value="Send" data-page="about">`) {
 		t.Fatalf("got %q", out)
+	}
+}
+
+// Alt+Shift+W in Text mode makes any file a one-page website, read for
+// what its words are.
+func TestTextToWebsite(t *testing.T) {
+	web := t.TempDir()
+	t.Setenv("SY_WEB_DIR", web)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	dir := t.TempDir()
+	p := filepath.Join(dir, "garden-notes.txt")
+	os.WriteFile(p, []byte("Garden Notes\n\nA year in the garden.\n\nTHE BEDS\n\nThe south bed gets the most sun. Tomatoes went in on the 3rd of May and the\nfirst fruit came at the end of July, which was later than the year before.\n\nWhat to plant:\n- Tomatoes\n- Beans\n\nCrop      Rows   Kilos\nTomatoes  2      14\nBeans     1      6\n\nShed: by the gate\nWater: the blue butt\n\n> Quiet words.\n\n    +----+\n    |shed|\n    +----+\n\nRoses are red,\nviolets are blue.\n\n---\n\nSee https://example.org and **this**.\n"), 0o644)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	m, _ := NewModel(p, 0)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	press(m, "alt+shift+w")
+	site, err := loadSite(filepath.Join(web, "garden-notes.website"))
+	if err != nil {
+		t.Fatalf("no website made: %v (%s)", err, m.msg)
+	}
+	h := site.Pages[0].HTML
+	for _, want := range []string{"<h1>Garden Notes</h1>", "<p>A year in the garden.</p>\n</header>", "<h2>THE BEDS</h2>", "the end of July", "<h3>What to plant</h3>", "<li>Tomatoes</li>",
+		"<th>Crop</th>", "<td>14</td>", "<strong>Shed</strong>", "<blockquote>Quiet words.</blockquote>", "<pre>+----+", "Roses are red,<br>violets are blue.", "<hr>",
+		`<a href="https://example.org">`, "<strong>this</strong>"} {
+		if !strings.Contains(h, want) {
+			t.Fatalf("missing %q in:\n%s", want, h)
+		}
+	}
+	if len(site.Pages) != 1 {
+		t.Fatalf("one page, got %d", len(site.Pages))
+	}
+	if _, err := os.Stat(filepath.Join(web, "garden-notes", "index.html")); err != nil {
+		t.Fatalf("the web page should be written: %v", err)
+	}
+	press(m, "alt+shift+w") // again: the same website, made again
+	if !strings.HasPrefix(m.msg, "Updated") {
+		t.Fatalf("a second time should update it: %s", m.msg)
+	}
+	// a program's code: a page of its code
+	g := filepath.Join(dir, "main.go")
+	os.WriteFile(g, []byte("package main\n\nfunc main() {}\n"), 0o644)
+	m2, _ := NewModel(g, 0)
+	m2.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	press(m2, "alt+shift+w")
+	cs, err := loadSite(filepath.Join(web, "main-go.website"))
+	if err != nil {
+		matches, _ := filepath.Glob(filepath.Join(web, "*.website"))
+		t.Fatalf("no code website: %v %v (%s)", err, matches, m2.msg)
+	}
+	if !strings.Contains(cs.Pages[0].HTML, "<pre>package main") {
+		t.Fatalf("code should be kept as it is:\n%s", cs.Pages[0].HTML)
 	}
 }

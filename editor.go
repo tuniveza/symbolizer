@@ -297,7 +297,13 @@ func (m *Model) Init() tea.Cmd {
 	if m.inWeb() {
 		mgr = tea.Batch(mgr, m.enterWeb()) // started as sy web
 	}
-	if m.inStamp() {
+	if sitePath(m.buf.Path) && fileExists(m.buf.Path) { // sy file.website: Web mode, whatever mode sy was in (web_mode.go)
+		if m.inWeb() {
+			m.webOpenFile(m.buf.Path, true)
+		} else {
+			mgr = tea.Batch(mgr, m.webOpenedFile(m.buf.Path))
+		}
+	} else if m.inStamp() {
 		m.enterStamp() // started as sy stamper
 	} else if m.mode == 0 && stampedPath(m.buf.Path) {
 		mgr = tea.Batch(mgr, m.stampOpened()) // sy file.stamped
@@ -975,7 +981,9 @@ func init() {
 		"alt+down":    func(m *Model) tea.Cmd { m.block(1); return nil },
 		"ctrl+home":   func(m *Model) tea.Cmd { m.moveTo(Pos{}, false); return nil },
 		"ctrl+end":    func(m *Model) tea.Cmd { m.moveTo(m.endOfFile(), false); return nil },
-		"alt+shift+s": func(m *Model) tea.Cmd { return m.openLoadList() }, // the sessions list (sessions.go)
+		"alt+shift+s": func(m *Model) tea.Cmd { return m.openLoadList() },  // the sessions list (sessions.go)
+		"alt+shift+w": func(m *Model) tea.Cmd { return m.textToWebsite() }, // the file as a one-page website (site_text.go)
+		"alt+W":       func(m *Model) tea.Cmd { return m.textToWebsite() },
 		"alt+S":       func(m *Model) tea.Cmd { return m.openLoadList() },
 		"alt+o":       func(m *Model) tea.Cmd { return m.openTree(false) },
 		"alt+j":       func(m *Model) tea.Cmd { return m.toggleCentre() },

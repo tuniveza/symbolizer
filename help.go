@@ -105,6 +105,9 @@ var helpGroups = []helpGroup{
 		{"drag a margin line", "the text sits in a centred column; drag either side's thin line"},
 		{"", "  to make it wider or narrower (remembered)"},
 	}},
+	{"Web page", false, []helpLine{
+		{"Alt + Shift + W", "this file as a one-page website in ~/web (Web mode opens it), its words read for what they are: title, headings, lists, tables, quotes, code and drawings, links, pictures. A program's code: a page of its code; .csv: a table. Again: made again"},
+	}},
 	{"Centred lines", false, []helpLine{
 		{"(prose)", "plain text and Markdown lines sit in the middle, like a page"},
 		{"Alt + J", "centre the lines of this file, or put them back on the left"},
