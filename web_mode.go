@@ -624,6 +624,10 @@ func (m *Model) webKey(k tea.Key) tea.Cmd {
 		}
 		return nil
 	}
+	if name == "alt+o" {
+		m.webOpenBrowser() // the website in the computer's web browser (web_browser.go)
+		return nil
+	}
 	if w.doc == nil {
 		return m.webListKey(name, k)
 	}
@@ -1362,9 +1366,9 @@ func (m *Model) webBar() string {
 	case w != nil && w.doc != nil && w.video != nil:
 		sets = [][]string{{"Alt+P pause", "Alt+, back 10 s", "Alt+. on 10 s", "Alt+- quieter", "Alt+= louder", "Alt+F full screen", "Alt+X stop", "Tab links", "Enter follow"}, {"Alt+P pause", "Alt+, Alt+. seek", "Alt+X stop", "Tab links"}}
 	case w != nil && w.doc != nil && w.doc.path != "":
-		sets = [][]string{{"Tab links", "Enter follow", "Alt+L link to a page", "← → pages", "Backspace back", "P all pages", "T rename page", "E markup", "S CSS", "A whole file", "N new page", "D delete page", "C CSS beside", "Ctrl+L address"}, {"Tab links", "Enter follow", "Alt+L link", "← → pages", "E markup", "S CSS", "A whole file", "N page"}, {"Tab", "Enter", "Alt+L", "← →", "E", "S", "A", "N"}}
+		sets = [][]string{{"Tab links", "Enter follow", "Alt+L link to a page", "← → pages", "Alt+O browser", "Backspace back", "P all pages", "T rename page", "E markup", "S CSS", "A whole file", "N new page", "D delete page", "C CSS beside", "Ctrl+L address"}, {"Tab links", "Enter follow", "Alt+L link", "← → pages", "E markup", "S CSS", "A whole file", "N page"}, {"Tab", "Enter", "Alt+L", "← →", "E", "S", "A", "N"}}
 	case w != nil && w.doc != nil:
-		sets = [][]string{{"Tab links", "Enter follow", "V play as video", "Backspace back", "Alt+→ forward", "R load again", "C CSS beside", "Ctrl+L address", "Esc websites"}, {"Tab links", "Enter follow", "Backspace back", "Ctrl+L address"}}
+		sets = [][]string{{"Tab links", "Enter follow", "Alt+O browser", "V play as video", "Backspace back", "Alt+→ forward", "R load again", "C CSS beside", "Ctrl+L address", "Esc websites"}, {"Tab links", "Enter follow", "Backspace back", "Ctrl+L address"}}
 	default:
 		sets = [][]string{{"Enter open", "type to search", "Ctrl+L address", "Ctrl+N new website", "Ctrl+R look again"}, {"Enter open", "Ctrl+L address", "Ctrl+N new"}}
 	}
@@ -1387,6 +1391,7 @@ var webHelp = helpGroup{"Web mode", false, []helpLine{
 	{"Address line", "Ctrl + L: type an address, a .website file or a folder · ← → Home End move · Ctrl + ← → by word · Backspace / Delete · Ctrl + W a word · Ctrl + U all of it"},
 	{"Reading", "↑↓ or J K scroll · PgUp / PgDn or Space · Home / End · Tab / Shift + Tab choose a link · Enter follow it · Backspace or Alt + ← back · Alt + → forward · Esc the list"},
 	{"A site's pages", "← → or [ ] previous / next page (when no editor or address line is open) · P all the pages · a link to another page just switches to it · each page has a name (shown at the top); T renames it, and every link to it follows"},
+	{"Alt + O", "open the website in the computer's web browser, at the page showing now (its web pages are written again first, so they hold every change); a page from the internet: its address; in the list: the chosen website"},
 	{"Link mode", "Alt + L on the chosen link, button or picture (Tab chooses it; on a website you can edit, buttons and pictures with no page yet can be chosen too): choose the page it goes to. Chosen with Enter or a click, it opens that page; on the web pages written out too. Any element given a page this way is a link"},
 	{"Editing", "E the page's markup (HTML) · S the CSS (the site's and this page's own, as one text) · A the whole .website file · N a new page · D twice deletes the page. Everything is saved and the web pages beside it written again"},
 	{"In the editor", "sy's own text editor: every Text mode key (Shift highlights, Ctrl + C / X / V, Ctrl + Z / Y, Alt + Shift + arrows move lines, Ctrl + F find …) · Ctrl + S save · Esc save and close (with words highlighted: let go first). Its lines are centred; Alt + J puts them on the left and back"},

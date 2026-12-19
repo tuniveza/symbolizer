@@ -481,3 +481,31 @@ func TestTextToWebsite(t *testing.T) {
 		t.Fatalf("code should be kept as it is:\n%s", cs.Pages[0].HTML)
 	}
 }
+
+// Alt+O opens the page showing now in the web browser, its web pages written first.
+func TestWebAltOBrowser(t *testing.T) {
+	web := t.TempDir()
+	t.Setenv("SY_WEB_DIR", web)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	var opened []string
+	old := webBrowserOpen
+	webBrowserOpen = func(target string) error { opened = append(opened, target); return nil }
+	defer func() { webBrowserOpen = old }()
+	m := newTest(t, "")
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	m.setMode(webMode)
+	m.webNewSite("Shown")
+	d := m.web.doc
+	d.site.Pages = append(d.site.Pages, &sitePage{Name: "more", Title: "More", HTML: "<p>more</p>"})
+	press(m, "right")
+	press(m, "alt+o")
+	want := filepath.Join(web, "shown", "more.html")
+	if len(opened) != 1 || opened[0] != want || !fileExists(want) {
+		t.Fatalf("Alt+O should open %s (written), opened %v (%s)", want, opened, m.msg)
+	}
+	press(m, "esc") // the list: the chosen website's home page
+	press(m, "alt+o")
+	if len(opened) != 2 || opened[1] != filepath.Join(web, "shown", "index.html") {
+		t.Fatalf("Alt+O in the list should open the home page, opened %v (%s)", opened, m.msg)
+	}
+}
